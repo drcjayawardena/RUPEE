@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#00534e"><title>RUPEE</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="coin.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e8eeec;color:#112f2b;font:16px/1.5 system-ui,sans-serif}main{max-width:470px;margin:auto;background:linear-gradient(160deg,white,#f4f6f5);min-height:100dvh;padding:28px 20px 55px}button,input,select{font:inherit;color:inherit;border:1px solid #dae2df;border-radius:14px;background:white;padding:13px;width:100%;min-width:0;margin:5px 0 12px}button{cursor:pointer;font-weight:600}button:active{opacity:.75}.primary{background:linear-gradient(125deg,#a31c44,#790c30);color:white;border:none;margin-top:18px}.hero{background:linear-gradient(135deg,#007164,#003c36);color:white;border-radius:20px;border-bottom:4px solid #e8b849;padding:19px;margin:15px 0}.hero strong{font-size:clamp(22px,7vw,32px);letter-spacing:-1px;overflow-wrap:anywhere}.row,header{display:flex;align-items:center;justify-content:space-between;gap:8px}header{font-size:23px;font-weight:800;color:#004f46}header img{width:46px}.link{background:transparent;border:0;font-size:14px;width:auto;padding:7px;margin:0;color:inherit}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.box{border:1px solid #dbe1df;border-radius:16px;background:white;padding:12px;box-shadow:0 3px 12px #102e2508;overflow-wrap:anywhere;min-width:0}.box .row{padding:10px 0;border-bottom:1px solid #eee;font-size:14px}.box .row:last-child{border:0}h2{font-size:18px;margin:20px 0 9px}small,p{color:#60746d;font-size:13px}.up{color:#8d153a}.down{color:#00734f}.welcome{text-align:center;padding-top:5vh}.welcome img{width:65%;max-width:245px;filter:drop-shadow(0 6px 5px #0002)}h1{font-size:25px;letter-spacing:-.6px;margin-bottom:5px}.active{background:#e6f5ed;border-color:#00734f;color:#00534e}label{display:block;font-size:14px;font-weight:600}input,select{font-size:16px;font-weight:400}.gold{width:46px;border:1px solid #dba93e;margin:25px auto}nav{display:flex;justify-content:space-around;margin-top:15px;border-top:1px solid #ddd;padding-top:12px;color:#00534e}
+</style><main id="app"></main>
+<script>
+const key='rupee.ledger.v1',get=id=>document.getElementById(id)
+let state={si:false,opening:null,tx:[]},hide=false
+try{state=JSON.parse(localStorage.getItem(key))||state}catch{}
+const t=(en,si)=>state.si?si:en
+const names=()=>['Sampath Bank','HNB','Central Finance',t('Cash','අතේ මුදල්')]
+const money=n=>hide?'••••':'Rs. '+(n/100).toLocaleString('en-US',{minimumFractionDigits:2})
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Colombo'}).format(new Date())
+function ledger(opening,tx,date){
+ let b=opening.slice(),income=0,expense=0,spent=0
+ for(const a of tx){
+  b[a.from]+=a.type===1?a.amount:-a.amount
+  if(a.type===2){b[a.to]+=a.amount;continue}
+  if(a.date.slice(0,7)===date.slice(0,7)){
+   if(a.type===1)income+=a.amount
+   else expense+=a.amount
+  }
+  if(a.date===date&&a.type===0)spent+=a.amount
+ }
+ return {b,income,expense,spent,total:b.reduce((x,y)=>x+y,0)}
+}
+function save(next){
+ try{localStorage.setItem(key,JSON.stringify(next));state=next;home()}
+ catch{alert(t('Unable to save. Check browser storage.','සුරැකීමට නොහැක. බ්‍රවුසරයේ ගබඩාව පරීක්ෂා කරන්න.'))}
+}
+function show(html){document.documentElement.lang=state.si?'si':'en';get('app').innerHTML=html;window.scrollTo(0,0)}
+function welcome(){
+ show('<div class="welcome"><img src="coin.svg" alt="RUPEE"><h1>'+t('Welcome to RUPEE','RUPEE වෙත සාදරයෙන් පිළිගනිමු')+'</h1>Every rupee counts.<div class="gold"></div><p>'+t('Choose your language','භාෂාව තෝරන්න')+'</p>'+['English','සිංහල'].map((x,i)=>'<button class="'+(i===+state.si?'active':'')+'" onclick="state.si=!!'+i+';welcome()">'+x+(i===+state.si?' ✓':'')+'</button>').join('')+'<button class="primary" onclick="state.opening?save(state):setup()">'+t('Continue','ඉදිරියට')+' →</button></div>')
+}
+function setup(){
+ show('<button class="link" onclick="welcome()">‹ RUPEE</button><h1>'+t('Opening balances','ආරම්භක ශේෂ')+'</h1><p>'+t('Enter amounts in LKR. Leave unused accounts blank. Use sample amounts for testing.','රුපියල්වලින් ආදර්ශ මුදල් ඇතුළත් කරන්න. භාවිත නොකරන ගිණුම් හිස්ව තබන්න.')+'</p><form onsubmit="event.preventDefault();start()">'+names().map((n,i)=>'<label>'+n+'<input id="o'+i+'" type="number" inputmode="decimal" step=".01" min="0" max="999999999" placeholder="0.00"></label>').join('')+'<button class="primary">'+t('Save balances','ශේෂ සුරකින්න')+'</button></form>')
+}
+function start(){save({...state,opening:names().map((_,i)=>Math.round(100*Number(get('o'+i).value)))})}
+function home(){
+ const s=ledger(state.opening,state.tx,today())
+ show('<header><span class="row"><img src="coin.svg" alt="">RUPEE</span><button class="link" onclick="welcome()">◎ '+t('සිංහල','English')+'</button></header><section class="hero"><div class="row">'+t('Total balance','මුළු ශේෂය')+'<button class="link" onclick="hide=!hide;home()">'+(hide?t('Show','පෙන්වන්න'):t('Hide','සඟවන්න'))+'</button></div><strong>'+money(s.total)+'</strong></section><h2>'+t('This month','මේ මාසය')+'</h2><div class="grid"><div class="box"><div class="up">↑ '+t('Income','ආදායම්')+'</div><b>'+money(s.income)+'</b></div><div class="box"><div class="down">↓ '+t('Expenses','වියදම්')+'</div><b>'+money(s.expense)+'</b></div></div><h2>'+t('My accounts','මගේ ගිණුම්')+'</h2><div class="box">'+names().map((n,i)=>'<div class="row">'+n+'<b>'+money(s.b[i])+'</b></div>').join('')+'</div><div class="box row" style="margin-top:15px;border-left:4px solid #dba93e">'+t('Spent today','අද වියදම')+'<b>'+money(s.spent)+'</b></div><button class="primary" onclick="add()">＋ '+t('Add transaction','ගනුදෙනුවක් එක් කරන්න')+'</button><nav><button class="link" onclick="historyPage()">'+t('Activity','ගනුදෙනු')+' →</button></nav><p>'+t('Saved in this browser only. Clearing site data erases entries.','මෙම බ්‍රවුසරයේ පමණක් සුරැකේ. අඩවි දත්ත මැකුවහොත් සටහන් නැති වේ.')+'</p>')
+}
+const types=()=>[t('Expense','වියදම'),t('Income','ආදායම'),t('Transfer','මාරුව')]
+const cats=()=>[t('Groceries','ගෙදර බඩු'),t('Food','ආහාර'),t('Travel','ගමන්'),t('Bills','බිල්'),t('Health','සෞඛ්‍ය'),t('Fees','ගාස්තු'),t('Other','වෙනත්')]
+const options=(list,i)=>list.map((n,j)=>'<option value="'+j+'" '+(i===j?'selected':'')+'>'+n+'</option>').join('')
+const back=()=>'<button class="link" onclick="home()">‹ '+t('Home','මුල් පිටුව')+'</button>'
+function add(){
+ show(back()+'<h1>'+t('Add transaction','නව ගනුදෙනුව')+'</h1><form onsubmit="event.preventDefault();record()"><select id="type" onchange="change()">'+options(types(),0)+'</select><label>'+t('Amount','මුදල')+' (LKR)<input id="amount" type="number" inputmode="decimal" min=".01" step=".01" max="999999999" required placeholder="0.00"></label><label>'+t('Account','ගිණුම')+'<select id="from">'+options(names(),3)+'</select></label><div id="dest"></div><label>'+t('Date','දිනය')+'<input required id="date" type="date" max="'+today()+'" value="'+today()+'"></label><button class="primary">'+t('Save','සුරකින්න')+'</button></form>')
+ change()
+}
+function change(){
+ const k=+get('type').value
+ get('dest').innerHTML=k===1?'':'<label>'+(k===2?t('Transfer to','යවන ගිණුම'):t('Category','වර්ගය'))+'<select id="extra">'+options(k===2?names():cats(),k===2? (+get('from').value===0?1:0):0)+'</select></label>'
+}
+function record(){
+ const a={type:+get('type').value,amount:Math.round(+get('amount').value*100),date:get('date').value,from:+get('from').value,to:+(get('extra')?.value||0)}
+ if(a.type===2&&a.from===a.to)return alert(t('Select different accounts','වෙනස් ගිණුම් දෙකක් තෝරන්න'))
+ if(a.type!==1&&ledger(state.opening,state.tx,today()).b[a.from]<a.amount)return alert(t('Insufficient balance','ශේෂය ප්‍රමාණවත් නැහැ'))
+ save({...state,tx:[a,...state.tx]})
+}
+function historyPage(){
+ show(back()+'<h1>'+t('Activity','ගනුදෙනු')+'</h1>'+(state.tx.length?state.tx.map(a=>'<div class="box"><div class="row">'+(a.type===0?cats()[a.to]:types()[a.type])+'<b>'+['−','+','↔'][a.type]+money(a.amount)+'</b></div><small>'+a.date+' · '+names()[a.from]+(a.type===2?' → '+names()[a.to]:'')+'</small></div>').join('')+'<button onclick="undo()">'+t('Undo last entry','අවසන් සටහන ඉවත් කරන්න')+'</button>':t('No entries yet','තවම ගනුදෙනු නැහැ')))
+}
+function undo(){if(confirm(t('Undo latest entry?','අවසන් සටහන ඉවත් කරන්නද?')))save({...state,tx:state.tx.slice(1)})}
+state.opening?home():welcome()
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js')
+</script></html>
