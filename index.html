@@ -111,8 +111,98 @@ const types=()=>[t('Expense','වියදම'),t('Income','ආදායම'),t(
 const cats=()=>[t('Groceries','ගෙදර බඩු'),t('Food','ආහාර'),t('Travel','ගමන්'),t('Bills','බිල්'),t('Health','සෞඛ්‍ය'),t('Fees','ගාස්තු'),t('Other','වෙනත්')]
 const options=(list,i)=>list.map((n,j)=>'<option value="'+j+'" '+(i===j?'selected':'')+'>'+n+'</option>').join('')
 const back=()=>'<button class="link" onclick="home()">‹ '+t('Home','මුල් පිටුව')+'</button>'
+function parseSMS(raw){
+ const s=raw.trim().replace(/\s+/g,' ')
+ const clean=s.replace(/do not share (?:account details\s*\/\s*)?otp\b/ig,'')
+ if(/\b(?:otp|pin|one[ -]?time|verification code|declined|failed|reversed|unsuccessful|pending|cancelled)\b/i.test(clean)||s.match(/\b(?:credited to|debited from|ATM Withdrawal|authorized LKR)\b/ig)?.length!==1)return
+ const atm=/^HNB ATM Withdrawal e-Receipt/i.test(s)
+ const cf=/^(?:CF e-alert )?You have authorized LKR /i.test(s)
+ const m=atm?s.match(/Amt\(Approx\.\):\s*([\d,.]+)\s*LKR.*?Txn Fee:\s*([\d,.]+)\s*LKR/i):cf?s.match(/authorized LKR ([\d,.]+) from Your Savings A\/C/i):s.match(/^(?:(?:HNB|SAMPATHTXN) )?LKR ([\d,.]+) (credited to|debited from) AC\s+(\S+)/i)
+ if(!m)return
+ const cents=v=>/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(v)?Math.round(Number(v.replaceAll(',',''))*100):NaN
+ const amount=cents(m[1]),fee=atm?cents(m[2]):0
+ if(!(amount>0&&amount<1e11&&fee>=0&&fee<1e11))return
+ const d=s.match(/\b(\d{4}-\d{2}-\d{2}|\d{2}[./]\d{2}[./]\d{2,4}) (?:Time:\s*|at )?((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)(?![:\d])/i)
+ let date=d?.[1]||''
+ if(date&&!date.includes('-')){const [day,mo,y]=date.split(/[./]/);date=(y.length===2?'20':'')+y+'-'+mo+'-'+day}
+ if(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)date=''
+ const bank=atm||/^HNB | AC No:/i.test(s)?'HNB':cf?'Central Finance':/^SAMPATHTXN | AC \*\*/i.test(s)?'Sampath Bank':''
+ const credit=/credited to/i.test(s)
+ return {bank,date,amount,fee,atm,cf,credit,time:d?.[2]||'',ceft:/\bCEFT/i.test(s)}
+}
+function planSMS(st,a,entry){
+ const {from,amount,date,mode,other,fee,cutoff,confirmed,distinct}=entry
+ if(st.tx.some(x=>x.sms===a.id))return {error:t('Already imported','දැනටමත් සුරැකී ඇත')}
+ if(!date||date>today()||!cutoff||date<cutoff||a.date&&a.date<cutoff||!confirmed)return {error:t('Check your opening date. Import only new transactions.','ආරම්භක දිනය බලන්න. ඊට පසු ගනුදෙනු පමණක් එක් කරන්න.')}
+ if(!st.banks[from]||![0,1,2,3].includes(mode)||!(amount>0&&amount<1e11&&fee>=0&&fee<1e11))return {error:t('Check all fields','විස්තර පරීක්ෂා කරන්න')}
+ const row={sms:a.id,time:a.time,date,amount,type:mode===3?2:mode,from:mode===3?other:from,to:mode===3?from:other}
+ if(row.type===2&&(from===other||other<0||other>st.banks.length))return {error:t('Select another account','වෙනත් ගිණුමක් තෝරන්න')}
+ const stamp=(day,time)=>Date.parse(day+'T'+time+'Z')
+ const matches=st.tx.filter(x=>x.date===date&&x.amount===amount&&(
+ (row.type===2&&x.type===2&&x.from===row.from&&x.to===row.to)||
+ (x.type===2&&(x.from===from||x.to===from))||
+ (row.type===2&&x.from===other)||x.from===from))
+ const similar=matches.find(x=>row.type===2&&x.type===2&&row.from===x.from&&row.to===x.to)||matches.find(x=>!x.time||!a.time||Math.abs(stamp(date,a.time)-stamp(date,x.time))<=5000)
+ if(similar&&!distinct){
+ const paired=similar.type===2&&row.type===2&&similar.from===row.from&&similar.to===row.to
+ const near=Math.abs(stamp(date,a.time)-stamp(date,similar.time))<=5000
+ if(paired||near||!a.time||!similar.time)return {review:true}
+ }
+ const rows=[row]
+ if(a.atm&&fee)rows.push({...row,from,amount:fee,type:0,to:5})
+ const next={...st,smsStart:cutoff,tx:[...rows,...st.tx]}
+ if(ledger(st.opening,next.tx,today()).b[row.from]<0)return {error:t('Insufficient balance','ශේෂය ප්‍රමාණවත් නැහැ')}
+ return {next}
+}
+let smsDraft
+function pasteSMS(){
+ smsDraft=null
+ show(back()+'<h1>'+t('Paste bank SMS','බැංකු SMS එක අලවන්න')+'</h1><p>Sampath Bank · HNB · Central Finance</p><p>'+t('One alert only. No OTP or PIN. The text stays on this device and is not saved.','එක් පණිවිඩයක් පමණක් අලවන්න. OTP හෝ PIN ඇතුළත් නොකරන්න. SMS පෙළ සුරැකීම හෝ පිටතට යැවීම සිදු නොවේ.')+'</p><textarea id="sms" rows="6" maxlength="1800" spellcheck="false" autocomplete="off" aria-label="SMS" style="width:100%;font:inherit;padding:13px;border:1px solid #b8c8c3;border-radius:14px"></textarea><p id="msg" role="alert"></p><button class="primary" onclick="previewSMS()">'+t('Review','පරීක්ෂා කරන්න')+'</button><button onclick="add()">'+t('Cancel','අවලංගු කරන්න')+'</button>')
+}
+async function previewSMS(){
+ const box=get('sms'),raw=box.value,a=parseSMS(raw)
+ box.value=''
+ if(!a){get('msg').textContent=t('Unrecognized or sensitive message. No entry saved.','හඳුනාගත නොහැකි හෝ රහස් පණිවිඩයකි. සුරැකුවේ නැහැ.');return}
+ if(!state.banks.length){get('msg').textContent=t('Add a bank in Banks & profile first.','මුලින් පැතිකඩට බැංකුවක් එක් කරන්න.');return}
+ try{
+ const bytes=new TextEncoder().encode(raw.toLowerCase().replace(/^(?:sampathtxn|cf e-alert)\s+/,'').replace(/\s+/g,''))
+ a.id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('-')
+ }catch{get('msg').textContent=t('Cannot check duplicates. Nothing saved.','නැවත සටහන් වීම පරීක්ෂා කළ නොහැක.');return}
+ if(get('sms')!==box)return
+ if(state.tx.some(x=>x.sms===a.id)){get('msg').textContent=t('Already recorded. See Activity.','මෙය දැනටමත් සුරැකී ඇත.');return}
+ smsDraft=a
+ const bank=state.banks.indexOf(a.bank)
+ const modes=a.atm?[[2,'ATM → '+names().at(-1)]]:[[0,types()[0]],[1,types()[1]],[2,t('Transfer out to my account','මගේ ගිණුමකට මාරු කිරීම')],[3,t('Transfer in from my account','මගේ ගිණුමකින් ලැබීම')]]
+ const moneyInput=(id,v)=>'<input type="number" id="'+id+'" required min="'+(id==='fee'?0:0.01)+'" max="999999999" inputmode="decimal" step=".01" value="'+(v/100).toFixed(2)+'">'
+ show(back()+'<h1>'+t('Review transaction','ගනුදෙනුව තහවුරු කරන්න')+'</h1><p>'+t('Verify the sender and date. For your own transfer record only one alert.','යවන්නා සහ දිනය බලන්න. ඔබේ ගිණුම් අතර මාරුවකදී එක් SMS එකක් පමණක් සුරකින්න.')+'</p>'+
+ (a.cf||a.ceft||bank<0||!a.date?'<p class="up">'+t('Check the bank and direction before choosing a type.','වර්ගය තෝරන්න කලින් බැංකුව සහ මුදල් ලැබුණාද ගෙවුවාද බලන්න.')+'</p>':'')+
+ '<form id="review"><label>'+t('Bank','බැංකුව')+'<select id="bankId" required><option value="">—</option>'+options(names().slice(0,-1),bank)+'</select></label><label>'+t('Date','දිනය')+' '+a.time+'<input type="date" id="when" max="'+today()+'" required value="'+a.date+'"></label><label>LKR'+moneyInput('valueSms',a.amount)+'</label>'+
+ (a.atm?'<label>'+t('Separate ATM fee','වෙනම ATM ගාස්තුව')+moneyInput('fee',a.fee)+'</label>':'')+
+ '<label>'+t('Type','වර්ගය')+'<select id="mode" required onchange="smsFields()">'+(a.atm?'':'<option value="">—</option>')+modes.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><div id="parts"></div><label>'+t('Opening balance date','ආරම්භක ශේෂයේ දිනය')+'<input type="date" id="cutoff" required max="'+today()+'" value="'+esc(state.smsStart||'')+'"></label><label><input id="confirmed" required type="checkbox" style="width:auto"> '+t('This is not already in my opening balances or Activity.','මෙය ආරම්භක ශේෂවලට හෝ ගනුදෙනුවලට දැනටමත් ඇතුළත් වී නැහැ.')+'</label><p role="alert" class="up" id="msg"></p><div id="collision"></div><button class="primary">'+t('Confirm & save','තහවුරු කර සුරකින්න')+'</button></form><button onclick="add()">'+t('Cancel','අවලංගු කරන්න')+'</button>')
+ get('review').oninput=e=>{if(e.target.id!=='distinct')get('collision').innerHTML=''}
+ get('review').onsubmit=e=>{e.preventDefault();postSMS()}
+}
+function smsFields(){
+ const m=get('mode').value
+ get('parts').innerHTML=m==='0'||(!smsDraft.atm&&['2','3'].includes(m))?'<label>'+(m==='0'?t('Category','වර්ගය'):t('Other account','අනෙක් ගිණුම'))+'<select id="other" required><option value="">—</option>'+options(m==='0'?cats():names(),-1)+'</select></label>':''
+}
+function postSMS(){
+ const a=smsDraft
+ if(!a)return
+ const result=planSMS(state,a,{from:+get('bankId').value,mode:+get('mode').value,amount:Math.round(+get('valueSms').value*100),fee:Math.round(+(get('fee')?.value||0)*100),other:a.atm?state.banks.length:+(get('other')?.value||0),date:get('when').value,cutoff:get('cutoff').value,confirmed:get('confirmed').checked,distinct:get('distinct')?.checked})
+ get('msg').textContent=result.error||''
+ if(result.review){
+ get('collision').innerHTML='<div class="box"><b>'+t('Possible duplicate. If this is the second SMS, skip it.','දෙවැනි SMS එක නම් නැවත සුරකින්න එපා.')+'</b><button type="button" onclick="historyPage()">'+t('Skip & see Activity','මඟහැර ගනුදෙනු බලන්න')+'</button><label><input id="distinct" type="checkbox" required style="width:auto"> '+t('This is a different transaction.','මෙය වෙනත් ගනුදෙනුවකි.')+'</label></div>'
+ return
+ }
+ if(result.next){
+ const stored=localStorage.getItem(key)
+ if(stored&&JSON.stringify(JSON.parse(stored))!==JSON.stringify(state)){get('msg').textContent=t('Data changed in another tab. Reload first.','වෙනත් තිරයක දත්ත වෙනස් වී ඇත. නැවත විවෘත කරන්න.');return}
+ save(result.next)
+ }
+}
 function add(){
- show(back()+'<h1>'+t('Add transaction','නව ගනුදෙනුව')+'</h1><form onsubmit="event.preventDefault();record()"><select id="type" onchange="change()">'+options(types(),0)+'</select><label>'+t('Amount','මුදල')+' (LKR)<input id="amount" type="number" inputmode="decimal" min=".01" step=".01" max="999999999" required placeholder="0.00"></label><label>'+t('Account','ගිණුම')+'<select id="from">'+options(names(),names().length-1)+'</select></label><div id="dest"></div><label>'+t('Date','දිනය')+'<input required id="date" type="date" max="'+today()+'" value="'+today()+'"></label><button class="primary">'+t('Save','සුරකින්න')+'</button></form>')
+ show(back()+'<h1>'+t('Add transaction','නව ගනුදෙනුව')+'</h1><button class="active" onclick="pasteSMS()">'+t('Paste bank SMS','බැංකු SMS එක අලවන්න')+'</button><form onsubmit="event.preventDefault();record()"><select id="type" onchange="change()">'+options(types(),0)+'</select><label>'+t('Amount','මුදල')+' (LKR)<input id="amount" type="number" inputmode="decimal" min=".01" step=".01" max="999999999" required placeholder="0.00"></label><label>'+t('Account','ගිණුම')+'<select id="from">'+options(names(),names().length-1)+'</select></label><div id="dest"></div><label>'+t('Date','දිනය')+'<input required id="date" type="date" max="'+today()+'" value="'+today()+'"></label><button class="primary">'+t('Save','සුරකින්න')+'</button></form>')
  change()
 }
 function change(){
@@ -129,7 +219,7 @@ function record(){
 function historyPage(){
  show(back()+'<h1>'+t('Activity','ගනුදෙනු')+'</h1>'+(state.tx.length?state.tx.map(a=>'<div class="box"><div class="row">'+(a.type===0?cats()[a.to]:types()[a.type])+'<b>'+['−','+','↔'][a.type]+money(a.amount)+'</b></div><small>'+a.date+' · '+names()[a.from]+(a.type===2?' → '+names()[a.to]:'')+'</small></div>').join('')+'<button onclick="undo()">'+t('Undo last entry','අවසන් සටහන ඉවත් කරන්න')+'</button>':t('No entries yet','තවම ගනුදෙනු නැහැ')))
 }
-function undo(){if(confirm(t('Undo latest entry?','අවසන් සටහන ඉවත් කරන්නද?')))save({...state,tx:state.tx.slice(1)})}
+function undo(){if(confirm(state.tx[0].sms?t('Undo SMS including any fee?','ගාස්තු සමඟ SMS සටහන ඉවත් කරන්නද?'):t('Undo latest entry?','අවසන් සටහන ඉවත් කරන්නද?')))save({...state,tx:state.tx[0].sms?state.tx.filter(x=>x.sms!==state.tx[0].sms):state.tx.slice(1)})}
 state.opening?(state.banks?home():setup()):welcome()
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js')
 </script></html>
