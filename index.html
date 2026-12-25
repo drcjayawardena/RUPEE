@@ -3,13 +3,83 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="coin.svg">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#e8eeec;color:#112f2b;font:16px/1.5 system-ui,sans-serif}main{max-width:470px;margin:auto;background:linear-gradient(160deg,white,#f4f6f5);min-height:100dvh;padding:28px 20px 55px}button,input,select{font:inherit;color:inherit;border:1px solid #dae2df;border-radius:14px;background:white;padding:13px;width:100%;min-width:0;margin:5px 0 12px}button{cursor:pointer;font-weight:600}button:active{opacity:.75}.primary{background:linear-gradient(125deg,#a31c44,#790c30);color:white;border:none;margin-top:18px}.hero{background:linear-gradient(135deg,#007164,#003c36);color:white;border-radius:20px;border-bottom:4px solid #e8b849;padding:19px;margin:15px 0}.hero strong{font-size:clamp(22px,7vw,32px);letter-spacing:-1px;overflow-wrap:anywhere}.row,header{display:flex;align-items:center;justify-content:space-between;gap:8px}header{font-size:23px;font-weight:800;color:#004f46}header img{width:46px}.link{background:transparent;border:0;font-size:14px;width:auto;padding:7px;margin:0;color:inherit}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.box{border:1px solid #dbe1df;border-radius:16px;background:white;padding:12px;box-shadow:0 3px 12px #102e2508;overflow-wrap:anywhere;min-width:0}.box .row{padding:10px 0;border-bottom:1px solid #eee;font-size:14px}.box .row:last-child{border:0}h2{font-size:18px;margin:20px 0 9px}small,p{color:#60746d;font-size:13px}.up{color:#8d153a}.down{color:#00734f}.welcome{text-align:center;padding-top:5vh}.welcome img{width:65%;max-width:245px;filter:drop-shadow(0 6px 5px #0002)}h1{font-size:25px;letter-spacing:-.6px;margin-bottom:5px}.active{background:#e6f5ed;border-color:#00734f;color:#00534e}label{display:block;font-size:14px;font-weight:600}input,select{font-size:16px;font-weight:400}.gold{width:46px;border:1px solid #dba93e;margin:25px auto}nav{display:flex;justify-content:space-around;margin-top:15px;border-top:1px solid #ddd;padding-top:12px;color:#00534e}
-</style><main id="app"></main>
+button{overflow-wrap:anywhere}#choices button{font-size:14px;margin:0}#choices{gap:8px}button:disabled{opacity:.7}</style><main id="app"></main>
 <script>
 const key='rupee.ledger.v1',get=id=>document.getElementById(id)
 let state={si:false,opening:null,tx:[]},hide=false
 try{state=JSON.parse(localStorage.getItem(key))||state}catch{}
 const t=(en,si)=>state.si?si:en
-const names=()=>['Sampath Bank','HNB','Central Finance',t('Cash','අතේ මුදල්')]
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const legacy=['Sampath Bank','HNB','Central Finance']
+const names=()=>[...(state.banks||legacy).map(esc),t('Cash','අතේ මුදල්')]
+const bankList=[...legacy,'Bank of Ceylon','Commercial Bank','DFCC Bank','NDB','Nations Trust Bank','NSB','Pan Asia Bank','People’s Bank','Seylan Bank']
+const requiredAccount=i=>state.opening[i]!==0||state.tx.some(a=>a.from===i||(a.type===2&&a.to===i))
+let draft
+function setup(){
+ const old=state.opening?(state.banks||legacy):[]
+ draft={old,banks:old.filter((_,i)=>state.banks||requiredAccount(i)),profile:state.profile||{},amounts:new Map()}
+ choose()
+}
+function choose(){
+ const {old,banks}=draft
+ const all=[...new Set([...old,...banks,...bankList])]
+ show('<button class="link" onclick="state.opening?home():welcome()">‹ RUPEE</button><h1>'+t('Which banks do you use?','ඔබ භාවිත කරන බැංකු මොනවාද?')+'</h1><p>'+t('Select any number or continue with cash only. Accounts with balances or records are kept.','බැංකු කිහිපයක් තෝරන්න හෝ අතේ මුදල් පමණක් භාවිත කරන්න. ශේෂ හෝ ගනුදෙනු ඇති ගිණුම් රඳවා ගනී.')+'</p><form id="custom" class="row"><input id="bank" maxlength="45" required placeholder="'+t('Other bank or finance company','වෙනත් බැංකුවක් හෝ මූල්‍ය ආයතනයක්')+'"><button class="link">＋ '+t('Add','එක් කරන්න')+'</button></form><div class="grid" id="choices"></div><button class="primary" onclick="amounts()">'+t('Continue','ඉදිරියට')+' →</button>')
+ all.forEach(n=>{
+  const b=document.createElement('button'),i=old.indexOf(n)
+  b.disabled=i>=0&&requiredAccount(i)
+  function paint(){const yes=banks.includes(n);b.className=yes?'active':'';b.textContent=(yes?'✓ ':'')+n;b.setAttribute('aria-pressed',yes)}
+  b.onclick=()=>{banks.includes(n)?banks.splice(banks.indexOf(n),1):banks.push(n);paint()}
+  paint();get('choices').append(b)
+ })
+ get('custom').onsubmit=e=>{
+  e.preventDefault()
+  const n=get('bank').value.trim().replace(/\s+/g,' ')
+  if(!n||['cash','අතේ මුදල්'].includes(n.toLowerCase()))return
+  const item=all.find(x=>x.toLowerCase()===n.toLowerCase())||n
+  if(!banks.includes(item))banks.push(item)
+  choose()
+ }
+}
+function amounts(){
+ const rows=[...draft.banks,null]
+ show('<button class="link" onclick="choose()">‹ '+t('Banks','බැංකු')+'</button><h1>'+t('Opening balances','ආරම්භක ශේෂ')+'</h1><p>'+t('LKR · Existing opening amounts stay unchanged.','රුපියල් · කලින් ඇතුළත් කළ ආරම්භක ශේෂ වෙනස් නොවේ.')+'</p><form id="opening">'+rows.map((n,i)=>{
+ const j=n===null?draft.old.length:draft.old.indexOf(n),locked=state.opening&&j>=0
+ return '<label>'+esc(n??t('Cash','අතේ මුදල්'))+'<input type="number" step=".01" min="0" max="999999999" inputmode="decimal" placeholder="0.00" id="o'+i+'" value="'+(locked?state.opening[j]/100:(draft.amounts.get(n)??''))+'" '+(locked?'readonly':'')+'></label>'
+ }).join('')+'<button class="primary">'+t('Continue','ඉදිරියට')+'</button></form>')
+ get('opening').onsubmit=e=>{e.preventDefault();rows.forEach((n,i)=>draft.amounts.set(n,get('o'+i).value));profile()}
+}
+function normalize(x){
+ const v=x.replace(/[ ()-]/g,'')
+ if(/^07\d{8}$/.test(v))return '+94'+v.slice(1)
+ if(/^94[7]\d{8}$/.test(v))return '+'+v
+ return /^\+[1-9]\d{7,14}$/.test(v)?v:''
+}
+function profile(){
+ const p=draft.profile
+ show('<button class="link" onclick="amounts()">‹ '+t('Balances','ශේෂ')+'</button><h1>'+t('Your profile','ඔබේ පැතිකඩ')+'</h1><p>'+t('Local registration only. This browser stores your details. No verification or messages yet.','ලියාපදිංචි විස්තර මෙම බ්‍රවුසරයේ පමණක් සුරැකේ. දැනට අංකය තහවුරු කිරීමක් හෝ පණිවිඩ යැවීමක් සිදු නොවේ.')+'</p><form id="reg"><label>'+t('Name','නම')+'<input id="person" required maxlength="55" autocomplete="given-name"></label><label>'+t('WhatsApp number (optional)','WhatsApp අංකය (අවශ්‍ය නම්)')+'<input id="phone" type="tel" maxlength="24" placeholder="07X XXX XXXX" autocomplete="tel"></label><div class="box"><label>'+t('Future WhatsApp summaries','ඉදිරියේදී WhatsApp වාර්තා')+'<select id="period">'+options([t('Off','එපා'),t('Weekly','සතිපතා'),t('Monthly','මාසිකව')],p.period||0)+'</select></label><label><input type="checkbox" id="agree" style="width:auto"> '+t('I agree to receive financial summaries at this number.','මෙම අංකයට මූල්‍ය සාරාංශ ලැබීමට මම එකඟ වෙමි.')+'</label></div><button class="primary">'+t('Save profile','පැතිකඩ සුරකින්න')+'</button></form>')
+ get('phone').value=p.phone||'';get('person').value=p.name||'';get('agree').checked=!!p.period
+ get('phone').oninput=()=>get('agree').checked=false
+ get('period').onchange=()=>get('agree').checked=false
+ get('reg').onsubmit=e=>{
+ e.preventDefault()
+ const name=get('person').value.trim(),raw=get('phone').value.trim(),phone=normalize(raw),period=+get('period').value
+ if(!name)return get('person').focus()
+ if((raw||period)&&!phone)return alert(t('Enter a mobile number starting 07 or use + and country code.','07 හෝ + සමඟ රටේ කේතය යොදා අංකය ඇතුළත් කරන්න.'))
+ if(period&&!get('agree').checked)return alert(t('Please consent or choose Off.','කැමැත්ත ලබා දෙන්න හෝ එපා තෝරන්න.'))
+ save(rebuild(state,draft,{name,phone,period}))
+ }
+}
+function rebuild(prev,d,profile){
+ const {old,banks,amounts}=d
+ const index=i=>i===old.length?banks.length:banks.indexOf(old[i])
+ const opening=[...banks,null].map(n=>{
+ const j=n===null?old.length:old.indexOf(n)
+ return prev.opening&&j>=0?prev.opening[j]:Math.round(Number(amounts.get(n)||0)*100)
+ })
+ const tx=prev.tx.map(a=>({...a,from:index(a.from),to:a.type===2?index(a.to):a.to}))
+ if(tx.some(a=>a.from<0||a.type===2&&a.to<0))throw Error('Missing account')
+ return {...prev,banks,opening,tx,profile}
+}
 const money=n=>hide?'••••':'Rs. '+(n/100).toLocaleString('en-US',{minimumFractionDigits:2})
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Colombo'}).format(new Date())
 function ledger(opening,tx,date){
@@ -33,24 +103,21 @@ function show(html){document.documentElement.lang=state.si?'si':'en';get('app').
 function welcome(){
  show('<div class="welcome"><img src="coin.svg" alt="RUPEE"><h1>'+t('Welcome to RUPEE','RUPEE වෙත සාදරයෙන් පිළිගනිමු')+'</h1>Every rupee counts.<div class="gold"></div><p>'+t('Choose your language','භාෂාව තෝරන්න')+'</p>'+['English','සිංහල'].map((x,i)=>'<button class="'+(i===+state.si?'active':'')+'" onclick="state.si=!!'+i+';welcome()">'+x+(i===+state.si?' ✓':'')+'</button>').join('')+'<button class="primary" onclick="state.opening?save(state):setup()">'+t('Continue','ඉදිරියට')+' →</button></div>')
 }
-function setup(){
- show('<button class="link" onclick="welcome()">‹ RUPEE</button><h1>'+t('Opening balances','ආරම්භක ශේෂ')+'</h1><p>'+t('Enter amounts in LKR. Leave unused accounts blank. Use sample amounts for testing.','රුපියල්වලින් ආදර්ශ මුදල් ඇතුළත් කරන්න. භාවිත නොකරන ගිණුම් හිස්ව තබන්න.')+'</p><form onsubmit="event.preventDefault();start()">'+names().map((n,i)=>'<label>'+n+'<input id="o'+i+'" type="number" inputmode="decimal" step=".01" min="0" max="999999999" placeholder="0.00"></label>').join('')+'<button class="primary">'+t('Save balances','ශේෂ සුරකින්න')+'</button></form>')
-}
-function start(){save({...state,opening:names().map((_,i)=>Math.round(100*Number(get('o'+i).value)))})}
 function home(){
  const s=ledger(state.opening,state.tx,today())
- show('<header><span class="row"><img src="coin.svg" alt="">RUPEE</span><button class="link" onclick="welcome()">◎ '+t('සිංහල','English')+'</button></header><section class="hero"><div class="row">'+t('Total balance','මුළු ශේෂය')+'<button class="link" onclick="hide=!hide;home()">'+(hide?t('Show','පෙන්වන්න'):t('Hide','සඟවන්න'))+'</button></div><strong>'+money(s.total)+'</strong></section><h2>'+t('This month','මේ මාසය')+'</h2><div class="grid"><div class="box"><div class="up">↑ '+t('Income','ආදායම්')+'</div><b>'+money(s.income)+'</b></div><div class="box"><div class="down">↓ '+t('Expenses','වියදම්')+'</div><b>'+money(s.expense)+'</b></div></div><h2>'+t('My accounts','මගේ ගිණුම්')+'</h2><div class="box">'+names().map((n,i)=>'<div class="row">'+n+'<b>'+money(s.b[i])+'</b></div>').join('')+'</div><div class="box row" style="margin-top:15px;border-left:4px solid #dba93e">'+t('Spent today','අද වියදම')+'<b>'+money(s.spent)+'</b></div><button class="primary" onclick="add()">＋ '+t('Add transaction','ගනුදෙනුවක් එක් කරන්න')+'</button><nav><button class="link" onclick="historyPage()">'+t('Activity','ගනුදෙනු')+' →</button></nav><p>'+t('Saved in this browser only. Clearing site data erases entries.','මෙම බ්‍රවුසරයේ පමණක් සුරැකේ. අඩවි දත්ත මැකුවහොත් සටහන් නැති වේ.')+'</p>')
+ show('<header><span class="row"><img src="coin.svg" alt="">RUPEE</span><button class="link" onclick="welcome()">◎ '+t('සිංහල','English')+'</button></header><small>'+esc(state.profile?.name||'')+'</small><section class="hero"><div class="row">'+t('Total balance','මුළු ශේෂය')+'<button class="link" onclick="hide=!hide;home()">'+(hide?t('Show','පෙන්වන්න'):t('Hide','සඟවන්න'))+'</button></div><strong>'+money(s.total)+'</strong></section><h2>'+t('This month','මේ මාසය')+'</h2><div class="grid"><div class="box"><div class="up">↑ '+t('Income','ආදායම්')+'</div><b>'+money(s.income)+'</b></div><div class="box"><div class="down">↓ '+t('Expenses','වියදම්')+'</div><b>'+money(s.expense)+'</b></div></div><h2>'+t('My accounts','මගේ ගිණුම්')+'</h2><div class="box">'+names().map((n,i)=>'<div class="row">'+n+'<b>'+money(s.b[i])+'</b></div>').join('')+'</div><div class="box row" style="margin-top:15px;border-left:4px solid #dba93e">'+t('Spent today','අද වියදම')+'<b>'+money(s.spent)+'</b></div><button class="primary" onclick="add()">＋ '+t('Add transaction','ගනුදෙනුවක් එක් කරන්න')+'</button><nav><button class="link" onclick="setup()">⚙ '+t('Banks & profile','බැංකු සහ පැතිකඩ')+'</button><button class="link" onclick="historyPage()">'+t('Activity','ගනුදෙනු')+' →</button></nav><p>'+t('Saved in this browser only. Clearing site data erases entries.','මෙම බ්‍රවුසරයේ පමණක් සුරැකේ. අඩවි දත්ත මැකුවහොත් සටහන් නැති වේ.')+'</p>')
 }
 const types=()=>[t('Expense','වියදම'),t('Income','ආදායම'),t('Transfer','මාරුව')]
 const cats=()=>[t('Groceries','ගෙදර බඩු'),t('Food','ආහාර'),t('Travel','ගමන්'),t('Bills','බිල්'),t('Health','සෞඛ්‍ය'),t('Fees','ගාස්තු'),t('Other','වෙනත්')]
 const options=(list,i)=>list.map((n,j)=>'<option value="'+j+'" '+(i===j?'selected':'')+'>'+n+'</option>').join('')
 const back=()=>'<button class="link" onclick="home()">‹ '+t('Home','මුල් පිටුව')+'</button>'
 function add(){
- show(back()+'<h1>'+t('Add transaction','නව ගනුදෙනුව')+'</h1><form onsubmit="event.preventDefault();record()"><select id="type" onchange="change()">'+options(types(),0)+'</select><label>'+t('Amount','මුදල')+' (LKR)<input id="amount" type="number" inputmode="decimal" min=".01" step=".01" max="999999999" required placeholder="0.00"></label><label>'+t('Account','ගිණුම')+'<select id="from">'+options(names(),3)+'</select></label><div id="dest"></div><label>'+t('Date','දිනය')+'<input required id="date" type="date" max="'+today()+'" value="'+today()+'"></label><button class="primary">'+t('Save','සුරකින්න')+'</button></form>')
+ show(back()+'<h1>'+t('Add transaction','නව ගනුදෙනුව')+'</h1><form onsubmit="event.preventDefault();record()"><select id="type" onchange="change()">'+options(types(),0)+'</select><label>'+t('Amount','මුදල')+' (LKR)<input id="amount" type="number" inputmode="decimal" min=".01" step=".01" max="999999999" required placeholder="0.00"></label><label>'+t('Account','ගිණුම')+'<select id="from">'+options(names(),names().length-1)+'</select></label><div id="dest"></div><label>'+t('Date','දිනය')+'<input required id="date" type="date" max="'+today()+'" value="'+today()+'"></label><button class="primary">'+t('Save','සුරකින්න')+'</button></form>')
  change()
 }
 function change(){
  const k=+get('type').value
+ if(k===2&&names().length===1){get('type').value='0';change();return alert(t('Add a bank in Banks & profile first.','මුලින් බැංකුවක් එක් කරන්න.'))}
  get('dest').innerHTML=k===1?'':'<label>'+(k===2?t('Transfer to','යවන ගිණුම'):t('Category','වර්ගය'))+'<select id="extra">'+options(k===2?names():cats(),k===2? (+get('from').value===0?1:0):0)+'</select></label>'
 }
 function record(){
@@ -63,6 +130,6 @@ function historyPage(){
  show(back()+'<h1>'+t('Activity','ගනුදෙනු')+'</h1>'+(state.tx.length?state.tx.map(a=>'<div class="box"><div class="row">'+(a.type===0?cats()[a.to]:types()[a.type])+'<b>'+['−','+','↔'][a.type]+money(a.amount)+'</b></div><small>'+a.date+' · '+names()[a.from]+(a.type===2?' → '+names()[a.to]:'')+'</small></div>').join('')+'<button onclick="undo()">'+t('Undo last entry','අවසන් සටහන ඉවත් කරන්න')+'</button>':t('No entries yet','තවම ගනුදෙනු නැහැ')))
 }
 function undo(){if(confirm(t('Undo latest entry?','අවසන් සටහන ඉවත් කරන්නද?')))save({...state,tx:state.tx.slice(1)})}
-state.opening?home():welcome()
+state.opening?(state.banks?home():setup()):welcome()
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js')
 </script></html>
