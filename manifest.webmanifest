@@ -1,0 +1,16 @@
+{
+  "name": "RUPEE",
+  "short_name": "RUPEE",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#00534e",
+  "background_color": "#ffffff",
+  "icons": [
+    {
+      "src": "coin.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
