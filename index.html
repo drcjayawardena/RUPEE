@@ -78,7 +78,7 @@ function rebuild(prev,d,profile){
  const j=n===null?old.length:old.indexOf(n)
  return amounts.has(n)||!prev.opening||j<0?Math.round(Number(amounts.get(n)||0)*100):prev.opening[j]
  })
- const tx=prev.tx.map(a=>({...a,from:index(a.from),to:a.type===2?index(a.to):a.to}))
+ const tx=prev.tx.map(a=>({...a,...(Number.isInteger(a.src)?{src:index(a.src)}:{}),from:index(a.from),to:a.type===2?index(a.to):a.to}))
  if(tx.some(a=>a.from<0||a.type===2&&a.to<0))throw Error('Missing account')
  return {...prev,banks,opening,tx,profile}
 }
@@ -154,7 +154,7 @@ function parseOther(s){
 }
 function parseSMS(raw){
  const a=parseBase(raw)
- const m=a&&raw.replace(/\s+/g,' ').match(/(?:Available account balance is|AvlBal|Avl bal|Balance available) ?(?:Rs\.?|LKR)? ?([\d,]+\.\d{2})/i)
+ const m=a&&raw.replace(/\s+/g,' ').match(/(?:Available account balance is|AvlBal|Avl bal:|Bal:|Avl bal|Balance available) ?(?:Rs\.?|LKR)? ?([\d,]+\.\d{2})/i)
  if(m)a.bal=Math.round(Number(m[1].replaceAll(',',''))*100)
  return a
 }
@@ -197,8 +197,9 @@ async function pasteNow(){
  pasteSMS()
  if(text){get('sms').value=text.slice(0,1800);previewSMS()}
 }
-async function previewSMS(){
- const box=get('sms'),raw=box.value,a=parseSMS(raw)
+async function previewSMS(link,token){
+ const box=get('sms'),raw=token||box.value.trim(),a=link||parseSMS(raw)
+ smsDraft=null
  box.value=''
  if(!a){get('msg').textContent=t('Unrecognized or sensitive message. No entry saved.','හඳුනාගත නොහැකි හෝ රහස් පණිවිඩයකි. සුරැකුවේ නැහැ.');return}
  if(!state.banks.length){get('msg').textContent=t('Add a bank in Banks & profile first.','මුලින් පැතිකඩට බැංකුවක් එක් කරන්න.');return}
@@ -209,55 +210,60 @@ async function previewSMS(){
  if(get('sms')!==box)return
  if(state.tx.some(x=>x.sms===a.id||x.sms2===a.id)){get('msg').textContent=t('Already recorded. See Activity.','මෙය දැනටමත් සුරැකී ඇත.');return}
  smsDraft=a
+ a.sig=[a.bank,a.date,a.time,a.amount,a.fee,a.credit].join('|')
  const bank=state.banks.indexOf(a.bank),dir=a.credit?1:0
- if(bank>=0&&linkSecond(a,bank))return
- const big=(label,call)=>'<button type="button" style="font-size:18px;padding:16px" onclick="'+call+'">'+label+'</button>'
- const accounts=names().map((n,i)=>i===bank?'':big('🔁 '+esc(n),'quickSave('+(dir?3:2)+','+i+')')).join('')
- show(back()+'<h1>'+(dir?'⬇ ':'⬆ ')+money(a.amount)+'</h1><p>'+(a.date||today())+' '+a.time+'</p>'+
- (bank<0?'<label>'+t('Bank','බැංකුව')+'<select id="bankId"><option value="">—</option>'+options(names().slice(0,-1),-1)+'</select></label>':'<input type="hidden" id="bankId" value="'+bank+'"><p><b>'+esc(state.banks[bank])+'</b></p>')+
- '<p role="alert" class="up" id="msg"></p>'+
- (a.atm?big('🏧 ATM → '+names().at(-1),'quickSave(2,'+state.banks.length+')'):
-  (dir?big('💰 '+t('Income','ආදායම'),'quickSave(1)'):'<h2>'+t('Spent on what?','මොකටද වියදම් වුණේ?')+'</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+cats().map((c,i)=>big(esc(c),'quickSave(0,'+i+')')).join('')+'</div>')+
-  '<h2>'+(dir?t('Or from my own account','නැත්නම් මගේ ගිණුමකින්'):t('Or to my own account','නැත්නම් මගේ ගිණුමකට'))+'</h2>'+accounts)+
- '<button onclick="home()">'+t('Cancel','අවලංගු කරන්න')+'</button>')
+ const repeat=state.tx.some(x=>x.sig===a.sig||x.sig2===a.sig||
+  (a.time&&a.date===x.date&&a.time===x.time&&x.amount===a.amount&&x.src===bank))
+ a.repeat=repeat
+ const b=ledger(state.opening,state.tx,today()).b
+ show(back()+'<h1>'+t('Review','පරීක්ෂා කරන්න')+'</h1>'+
+ (repeat?'<p class="up">'+t('Possible duplicate. Check Activity before saving.','මෙය දැනටමත් සටහන් වී තිබිය හැක. කලින් සටහන් බලන්න.')+'</p>':'')+
+ '<label>'+t('Bank','බැංකුව')+'<select id="bankId"><option value="">—</option>'+options(state.banks.map(esc),bank)+'</select></label>'+
+ '<label>'+t('Amount','මුදල')+' (LKR)<input id="amt" type="number" inputmode="decimal" step=".01" required min=".01" max="999999999.99" value="'+(a.amount/100).toFixed(2)+'"></label>'+
+ '<label>'+t('Date','දිනය')+'<input id="day" type="date" required max="'+today()+'" value="'+a.date+'"></label>'+a.time+
+ (a.atm?'<p>ATM → '+names().at(-1)+' · '+t('Fee','ගාස්තුව')+' '+money(a.fee)+'</p>':
+ '<label>'+t('Type','වර්ගය')+'<select id="kind"><option value="">—</option>'+options([...types().slice(0,2),t('Transfer out','මගේ ගිණුමකට'),t('Transfer in','මගේ ගිණුමකින්')],a.cf||a.ceft?-1:dir)+'</select></label>')+
+ '<div id="details"></div><p id="msg" role="alert"></p>'+
+ '<p>'+t('Skip if already included in opening balances.','ආරම්භක ශේෂයට ඇතුළත් නම් සුරකින්න එපා.')+'</p>'+
+ '<button class="primary" onclick="quickSave()">'+t('Confirm new entry','නව සටහන තහවුරු කරන්න')+'</button><button onclick="home()">'+t('Cancel','අවලංගු කරන්න')+'</button>')
+ for(const id of ['bankId','day','amt','kind'])if(get(id))get(id).oninput=details
+ function details(){
+  const i=+get('bankId').value,mode=a.atm?'2':get('kind').value
+  let html=''
+  if(get('bankId').value!==''){
+   if(Number.isFinite(a.bal))html+='<p>'+t('SMS balance','SMS ශේෂය')+' '+money(a.bal)+' · '+t('Current ledger','දැනට සටහන් අනුව')+' '+money(b[i])+'</p>'
+   state.tx.forEach((x,j)=>{
+    if(!a.atm&&x.type===2&&x.sms&&!x.sms2&&x.src!==i&&[x.from,x.to].includes(i)&&x.amount===Math.round(get('amt').value*100)&&x.date===get('day').value)
+     html+='<button onclick="pair('+j+')">'+t('Link to existing transfer','කලින් මාරුවට සම්බන්ධ කරන්න')+' · '+esc(names()[x.from])+' → '+esc(names()[x.to])+' '+esc(x.time||'')+' '+money(x.amount)+'</button>'
+   })
+  }
+  if(!a.atm&&mode!=='1'&&mode!=='')html+='<label>'+(mode==='0'?t('Category','වර්ගීකරණය'):mode==='2'?t('To','වෙත'):t('From','වෙතින්'))+'<select id="other"><option value="">—</option>'+options(mode==='0'?cats():names(),-1)+'</select></label>'
+  get('details').innerHTML=html
+ }
+ details()
 }
-// Make the bank balance match the balance in the SMS, unless a newer SMS has already set it
-function settle(next,a,i,before,date){
- const name=next.banks[i],at=date+' '+a.time,last=next.balAt?.[name]||''
- const older=a.time&&at<last
- const target=a.bal===undefined?null:older?before:a.bal
- if(target===null)return 0
- const delta=target-ledger(next.opening,next.tx,today()).b[i]
- next.opening=next.opening.slice();next.opening[i]+=delta
- if(!older)next.balAt={...next.balAt,[name]:at}
- return delta
+function pair(j){
+ const a=smsDraft,x=state.tx[j]
+ if(!a||!x||x.sms2||!confirm(t('Same transfer? Link only, without changing balances.','එකම මුදල් මාරුවද? ශේෂ වෙනස් නොකර සම්බන්ධ කරන්නද?')))return
+ smsDraft=null
+ save({...state,tx:state.tx.map(y=>y===x?{...x,sms2:a.id,sig2:a.sig}:y)})
 }
-// The other bank's SMS for a transfer that is already recorded
-function linkSecond(a,i){
- const date=a.date||today(),sec=v=>v.split(':').reduce((n,x,k)=>n+x*[3600,60,1][k],0)
- const x=state.tx.find(x=>x.type===2&&x.sms&&!x.sms2&&x.src!==i&&x.amount===a.amount&&x.date===date&&(a.credit?x.to:x.from)===i&&(!a.time||!x.time||Math.abs(sec(a.time)-sec(x.time))<=600))
- if(!x)return false
- const before=ledger(state.opening,state.tx,today()).b[i]
- const next={...state,tx:state.tx.map(y=>y===x?{...y,sms2:a.id}:y)}
- const delta=settle(next,a,i,a.bal,date)
- if(delta){const y=next.tx.find(y=>y.sms2===a.id);y.adj=[...(y.adj||[]),[i,delta]]}
- save(next)
- alert(t('This transfer was already counted.','මේ මාරුව දැනටමත් ගණන් ගෙන ඇත.'))
- return true
-}
-function quickSave(mode,other){
- const a=smsDraft,v=get('bankId').value
+function quickSave(){
+ const a=smsDraft
  if(!a)return
- if(v===''){get('msg').textContent=t('Choose the bank first.','මුලින් බැංකුව තෝරන්න.');return}
- const i=+v,date=a.date||today()
+ const v=get('bankId').value,i=+v,date=get('day').value,k=a.atm?'2':get('kind').value,mode=+k
+ const dest=a.atm?state.banks.length:get('other')?.value,other=+dest
+ if(v===''||k===''||!get('day').checkValidity()||!get('amt').checkValidity()||(mode!==1&&(dest==null||dest===''))){
+ get('msg').textContent=t('Check all fields.','සියලු තොරතුරු පරීක්ෂා කරන්න.');return}
+ a.amount=Math.round(get('amt').value*100)
  if(mode>1&&other===i){get('msg').textContent=t('Select another account','වෙනත් ගිණුමක් තෝරන්න');return}
- const row={sms:a.id,src:i,time:a.time,date,amount:a.amount,type:mode===3?2:mode,from:mode===3?other:i,to:mode===3?i:other}
+ const row={sig:a.sig,sms:a.id,src:i,time:a.time,date,amount:a.amount,type:mode===3?2:mode,from:mode===3?other:i,to:mode===3?i:other}
+ if(a.repeat&&!confirm(t('A similar entry exists. Is this a separate transaction?','සමාන සටහනක් තිබෙනවා. මෙය වෙනම ගනුදෙනුවක්ද?')))return
+ if(!confirm(escForPrompt(row)+t('Confirm this is new and excluded from opening balances.','මෙය නව ගනුදෙනුවක් බවත් ආරම්භක ශේෂයට ඇතුළත් නැති බවත් තහවුරු කරන්න.')))return
+ function escForPrompt(r){return date+' · '+types()[r.type]+' · '+names()[r.from]+(r.type===2?' → '+names()[r.to]:'')+' · LKR '+(r.amount/100).toFixed(2)+'\n'}
  const rows=[row]
  if(a.atm&&a.fee)rows.push({...row,amount:a.fee,type:0,to:5})
- const before=ledger(state.opening,state.tx,today()).b[i]
  const next={...state,tx:[...rows,...state.tx]}
- const delta=settle(next,a,i,before,date)
- if(delta)row.adj=[[i,delta]]
  smsDraft=null
  save(next)
 }
@@ -286,16 +292,73 @@ function undo(){
  for(const x of gone)for(const [i,d] of x.adj||[])opening[i]-=d
  save({...state,opening,balAt:{},tx:state.tx.filter(x=>!gone.includes(x))})
 }
-state.opening?(state.banks?home():setup()):welcome()
-function fromLink(){
- if(!location.hash.startsWith('#sms='))return
- let text=''
- try{text=decodeURIComponent(location.hash.slice(5))}catch{}
- history.replaceState(null,'',location.pathname+location.search)
- if(!state.opening||!state.banks)return alert(t('Finish setup first, then paste the SMS.','මුලින් setup එක අවසන් කර SMS එක අලවන්න.'))
- pasteSMS();get('sms').value=text.slice(0,1800);previewSMS()
+const bridgeURL='https://drcjayawardena.github.io/RUPEE/#r1='
+const templates=[
+ ['SAMPATHTXN','LKR',null, 'S~$2~$1~$3~$4'],
+ ['CF e-alert','You have authorized LKR',null,'C~authorized~$1~$2~$3'],
+ ['HNB','LKR',null,'H~$2~$1~$3~$4'],
+ ['HNB','HNB ATM Withdrawal',null,'A~atm~$1~$3~$4~$2']
+]
+const amt='([0-9][0-9,]*(?:[.][0-9]{1,2})?)',tm='([0-9]{2}:[0-9]{2}:[0-9]{2})'
+const patterns=[
+ 'LKR +'+amt+' +(debited|credited) +(?:from|to) +AC +[*]+.*?([0-9]{2}/[0-9]{2}/[0-9]{4}) +'+tm,
+ 'You have authorized LKR +'+amt+' from Your Savings A/C .*? on ([0-9]{4}-[0-9]{2}-[0-9]{2}) at '+tm,
+ 'LKR +'+amt+' +(debited|credited) +(?:from|to) +Ac No:.*? on ([0-9]{2}/[0-9]{2}/[0-9]{2}) +'+tm,
+ 'HNB ATM Withdrawal e-Receipt.*?Amt[(]Approx[.][)]: *'+amt+' *LKR.*?Txn Fee: *'+amt+' *LKR.*?Date: *([0-9]{2}[.][0-9]{2}[.][0-9]{2}) +Time: *([0-9]{2}:[0-9]{2})'
+]
+const urlFilter='^https://drcjayawardena[.]github[.]io/RUPEE/#r1=[SCHA]~(?:debited|credited|authorized|atm)~[0-9,.]+~[0-9./-]+~[0-9:]+(?:~[0-9.]+)?$'
+function pattern(i){
+ return '(?is)^\\s*(?!.*(?:\\bPIN\\b|\\bOTP\\s*[:=-]?\\s*\\d|\\d\\s*is your OTP|one.time password|verification code|failed|declined|reversed|pending|cancelled|unsuccessful))(?!.*(?:credited to|debited from|authorized LKR|ATM Withdrawal).*(?:credited to|debited from|authorized LKR|ATM Withdrawal))'+patterns[i].replace(/ /g,'\\s')+'(?![0-9:]).*$'
 }
-addEventListener('hashchange',fromLink)
-fromLink()
+function decodeAlert(value){
+ if(!value||value.length>100||!new RegExp(urlFilter).test(bridgeURL+value))return null
+ const [code,kind,amount,date,time,fee]=value.split('~')
+ if((code==='A')!==Boolean(fee))return null
+ let msg
+ if(code==='A'&&kind==='atm')msg='HNB ATM Withdrawal e-Receipt Amt(Approx.): '+amount+' LKR Txn Fee: '+fee+' LKR Date: '+date+' Time:'+time
+ else if(code==='C'&&kind==='authorized')msg='You have authorized LKR '+amount+' from Your Savings A/C on '+date+' at '+time
+ else if(['H','S'].includes(code)&&['credited','debited'].includes(kind))msg='LKR '+amount+' '+(kind==='credited'?'credited to':'debited from')+(code==='H'?' Ac No:X on ':' AC **X ')+date+' '+time
+ if(!msg)return null
+ const a=parseSMS(msg)
+ return a?.date&&a.time===time?a:null
+}
+function setupPhone(i=0){
+ const [sender,trigger,,replacement]=templates[i]
+ const fields=[pattern(i),bridgeURL+replacement,urlFilter]
+ show('<button class="link" onclick="startView()">‹ RUPEE</button><h1>iPhone Shortcuts</h1><select onchange="setupPhone(+this.value)">'+options(['Sampath Bank','Central Finance','HNB · Account','HNB · ATM'],i)+'</select><p>'+t('First test with sample data. Safari may use different storage from your Home Screen app. Only save where you see your usual accounts.','මුලින් ආදර්ශ දත්ත භාවිත කරන්න. Safari සහ Home Screen දත්ත වෙනස් විය හැක. හුරුපුරුදු ගිණුම් පෙනෙන තැන පමණක් සුරකින්න.')+'</p><div class="box">1 · Shortcuts → Automation → ＋ → Message<p>Sender · <b>'+sender+'</b><br>Message Contains · <b>'+trigger+'</b><br>Run Immediately → New Blank Automation</p>'+t('If the sender cannot be selected, use manual paste.','යවන්නා තෝරාගත නොහැකි නම් SMS එක අතින් අලවන්න.')+'</div><h2>2 · Replace Text</h2><p>Input → Shortcut Input → Content<br>Regular Expression → ON</p><div id="codes"></div><h2>4 · If Matches has any value</h2><div class="box">Open URLs → Matches<br>End If</div><p>'+t('Open only the filtered Matches. Never open the original SMS. The link contains bank code, amount, type, date, time and any ATM fee. It may appear in browser history. Unlock may be required. Verify before saving.','Matches ප්‍රතිඵලය පමණක් විවෘත කරන්න. මුල් SMS එක යොදන්න එපා. බැංකු කේතය, මුදල, වර්ගය, දිනය, වේලාව සහ ATM ගාස්තුව link එකේ තිබෙන නිසා browser ඉතිහාසයේ පෙනෙන්න පුළුවන්. දුරකථනය unlock කිරීමට සිදු විය හැක. සුරැකීමට පෙර බලන්න.')+'</p><button onclick="samplePhone()">Test · Rs. 125.00</button>')
+ fields.forEach((value,j)=>{
+ const group=document.createElement('div')
+ group.innerHTML=(j===2?'<h2>3 · Match Text</h2><p>Input → Updated Text</p>':'')+'<label>'+['Find','Replace With','Pattern'][j]+'<textarea readonly rows="2" style="width:100%;border:1px solid #ccc;border-radius:10px;padding:8px"></textarea></label><button>Copy</button>'
+ const area=group.querySelector('textarea'),button=group.querySelector('button')
+ area.value=value
+ button.onclick=async()=>{try{await navigator.clipboard.writeText(value);button.textContent='✓ Copied'}catch{area.select()}}
+ get('codes').append(group)
+ })
+}
+function samplePhone(){
+ const a=decodeAlert('C~authorized~125.00~2025-01-01~10:00:00')
+ show('<h1>'+t('Test only','පරීක්ෂණයක් පමණි')+'</h1><div class="box">'+a.bank+' · Rs. '+(a.amount/100).toFixed(2)+'<br>'+a.date+' · '+a.time+'</div><p>'+t('No entry saved. This tests the reader, not your iPhone automation.','සුරැකුවේ නැහැ. මෙය RUPEE පණිවිඩය කියවන කොටසට පමණක් කළ පරීක්ෂණයකි.')+'</p><button onclick="startView()">RUPEE</button>')
+}
+function startView(){state.opening?(state.banks?home():setup()):welcome()}
+function incoming(){
+ smsDraft=null
+ const hash=location.hash
+ if(!hash)return startView()
+ history.replaceState(null,'',location.pathname+location.search)
+ if(hash==='#shortcuts')return setupPhone()
+ if(hash==='#test')return samplePhone()
+ let a
+ try{if(hash.startsWith('#r1='))a=decodeAlert(decodeURIComponent(hash.slice(4)))}catch{}
+ if(!a)return startView()
+ if(!state.opening||!state.banks?.includes(a.bank)){
+ show('<h1>RUPEE</h1><p>'+esc(a.bank)+' · '+t('Account unavailable in this browser. Nothing saved. Use Paste bank SMS in your usual app.','මෙම බ්‍රවුසරයේ ගිණුම නැහැ. සුරැකුවේ නැහැ. ඔබේ සාමාන්‍ය App එකේ SMS එක අලවන්න.')+'</p><button onclick="startView()">RUPEE</button>');return
+ }
+ pasteSMS()
+ return previewSMS(a,decodeURIComponent(hash.slice(4)))
+}
+
+
+addEventListener('hashchange',incoming)
+incoming()
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js')
 </script></html>
