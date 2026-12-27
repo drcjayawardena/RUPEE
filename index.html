@@ -57,7 +57,7 @@ function normalize(x){
 }
 function profile(){
  const p=draft.profile
- show('<button class="link" onclick="draft.prefs?settings():amounts()">‹ '+(draft.prefs?t('Settings','සැකසුම්'):t('Balances','ශේෂ'))+'</button><h1>'+t('Your profile','ඔබේ පැතිකඩ')+'</h1><p>'+(session?t('Saved to your cloud account.','Cloud ගිණුමේ සුරැකේ.'):t('This profile is saved in this browser. No messages are sent.','ලියාපදිංචි විස්තර මෙම බ්‍රවුසරයේ පමණක් සුරැකේ. දැනට අංකය තහවුරු කිරීමක් හෝ පණිවිඩ යැවීමක් සිදු නොවේ.'))+'</p><form id="reg"><label>'+t('Name','නම')+'<input id="person" required maxlength="55" autocomplete="given-name"></label><label>'+t('WhatsApp number (optional)','WhatsApp අංකය (අවශ්‍ය නම්)')+'<input id="phone" type="tel" maxlength="24" placeholder="07X XXX XXXX" autocomplete="tel"></label><div class="box" '+(draft.prefs||p.period?'':'hidden')+'><label>'+t('Future WhatsApp summaries','ඉදිරියේදී WhatsApp වාර්තා')+'<select id="period">'+options([t('Off','එපා'),t('Weekly','සතිපතා'),t('Monthly','මාසිකව')],p.period||0)+'</select></label><label><input type="checkbox" id="agree" style="width:auto"> '+t('I agree to receive financial summaries at this number.','මෙම අංකයට මූල්‍ය සාරාංශ ලැබීමට මම එකඟ වෙමි.')+'</label></div><button class="primary">'+t('Save profile','පැතිකඩ සුරකින්න')+'</button></form>')
+ show('<button class="link" onclick="draft.prefs?settings():amounts()">‹ '+(draft.prefs?t('Settings','සැකසුම්'):t('Balances','ශේෂ'))+'</button><h1>'+t('Your profile','ඔබේ පැතිකඩ')+'</h1><p>'+(session?t('Synced to your cloud account.','Cloud ගිණුමේ සුරැකේ.'):t('This profile is saved in this browser. No messages are sent.','ලියාපදිංචි විස්තර මෙම බ්‍රවුසරයේ පමණක් සුරැකේ. දැනට අංකය තහවුරු කිරීමක් හෝ පණිවිඩ යැවීමක් සිදු නොවේ.'))+'</p><form id="reg"><label>'+t('Name','නම')+'<input id="person" required maxlength="55" autocomplete="given-name"></label><label>'+t('WhatsApp number (optional)','WhatsApp අංකය (අවශ්‍ය නම්)')+'<input id="phone" type="tel" maxlength="24" placeholder="07X XXX XXXX" autocomplete="tel"></label><div class="box" '+(draft.prefs||p.period?'':'hidden')+'><label>'+t('Future WhatsApp summaries','ඉදිරියේදී WhatsApp වාර්තා')+'<select id="period">'+options([t('Off','එපා'),t('Weekly','සතිපතා'),t('Monthly','මාසිකව')],p.period||0)+'</select></label><label><input type="checkbox" id="agree" style="width:auto"> '+t('I agree to receive financial summaries at this number.','මෙම අංකයට මූල්‍ය සාරාංශ ලැබීමට මම එකඟ වෙමි.')+'</label></div><button class="primary">'+t('Save profile','පැතිකඩ සුරකින්න')+'</button></form>')
  get('phone').value=p.phone||'';get('person').value=p.name||'';get('agree').checked=!!p.period
  get('phone').oninput=()=>get('agree').checked=false
  get('period').onchange=()=>get('agree').checked=false
@@ -98,75 +98,113 @@ function ledger(opening,tx,date){
  }
  return {b,income,expense,spent,total:b.reduce((x,y)=>x+y,0)}
 }
-// Enable only after configuring a dedicated project, email code templates and RLS.
-const cloudURL='',publishableKey=''
-let session=null,busy=false
-function cloudButton(){
- if(!cloudURL||!publishableKey)return ''
- return '<button onclick="account()">'+(session?t('Cloud account','Cloud ගිණුම'):t('Register / Sign in','ලියාපදිංචිය / පිවිසීම'))+'</button>'
+// ---- Login and sync: Firebase Auth and Firestore over REST (no SDK) ----
+const FB_KEY='AIzaSyDk5KnzRP8oFB-L_8PgKtLpRPs3kIGfgGc'
+const FB_DOCS='https://firestore.googleapis.com/v1/projects/rupee-35699/databases/(default)/documents/users/'
+const syncKey='rupee.firebase'
+let session=null,token=null,expires=0
+try{session=JSON.parse(localStorage.getItem(syncKey))}catch{}
+function setSession(a){session=a;if(!a){token=null;expires=0;localStorage.removeItem(syncKey)}else localStorage.setItem(syncKey,JSON.stringify(a))}
+async function authCall(method,body){
+ const r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:'+method+'?key='+FB_KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ const d=await r.json()
+ if(!r.ok)throw Error(d.error?.message||'auth')
+ return d
 }
-function account(){
- if(session){
-  show(back()+'<h1>'+t('Cloud account','Cloud ගිණුම')+'</h1><p>'+esc(session.email)+'</p><button onclick="location.reload()">'+t('Sign out','ඉවත් වෙන්න')+'</button>')
+async function idToken(){
+ if(token&&Date.now()<expires)return token
+ const r=await fetch('https://securetoken.googleapis.com/v1/token?key='+FB_KEY,{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:session.refresh})})
+ if(!r.ok)throw Error('expired')
+ const d=await r.json()
+ token=d.id_token;expires=Date.now()+(d.expires_in-60)*1000
+ setSession({...session,refresh:d.refresh_token})
+ return token
+}
+async function readCloud(){
+ const r=await fetch(FB_DOCS+session.uid,{cache:'no-store',headers:{Authorization:'Bearer '+await idToken()}})
+ if(r.status===404)return null
+ if(!r.ok)throw Error('read')
+ const d=await r.json(),data=JSON.parse(d.fields.data.stringValue)
+ if(!validBackup(data))throw Error('data')
+ return {data,ver:d.updateTime}
+}
+async function writeCloud(text,ver){
+ const q=ver?'currentDocument.updateTime='+encodeURIComponent(ver):'currentDocument.exists=false'
+ const r=await fetch(FB_DOCS+session.uid+'?'+q,{method:'PATCH',headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'},body:JSON.stringify({fields:{data:{stringValue:text}}})})
+ const d=await r.json()
+ if(r.ok)return d.updateTime
+ if(['FAILED_PRECONDITION','ALREADY_EXISTS','ABORTED'].includes(d.error?.status))return null
+ throw Error('write')
+}
+function applyCloud(data){localStorage.setItem(key,JSON.stringify(data));state=data;if(document.querySelector('.hero'))home()}
+let syncing=Promise.resolve()
+const sync=()=>syncing=syncing.then(runSync).catch(()=>{})
+async function runSync(){
+ if(!session)return
+ const uid=session.uid
+ if(!session.dirty){
+  const c=await readCloud()
+  if(c&&session?.uid===uid&&!session.dirty&&c.ver!==session.ver){applyCloud(c.data);setSession({...session,ver:c.ver})}
   return
  }
- show('<button class="link" onclick="startView()">‹ RUPEE</button><h1>'+t('Register / Sign in','ලියාපදිංචිය / පිවිසීම')+'</h1><p>'+t('A new email creates an account. Cloud changes require internet. Sign out to return to your local records.','නව ඊමේල් ලිපිනයකට ගිණුමක් සෑදේ. Cloud සඳහා අන්තර්ජාලය අවශ්‍යයි. ඉවත් වූ විට දුරකථනයේ තිබූ දත්ත නැවත පෙනේ.')+'</p><form id="auth"><input type="email" autocomplete="email" required placeholder="Email" id="email"><div id="challenge"></div><button class="primary" id="login">'+t('Email me a code','කේතය එවන්න')+'</button></form><p id="authError" role="alert"></p>')
- const form=get('auth')
- form.onsubmit=async e=>{
-  e.preventDefault()
-  if(busy)return
-  const email=get('email').value.trim(),code=get('code')
-  busy=true;get('login').disabled=true
-  try{
-   if(!code){
-    await api('/auth/v1/otp','POST',{email,create_user:true})
-    if(get('auth')!==form)return
-    get('email').readOnly=true
-    get('challenge').innerHTML='<input required id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Email code">'
-    get('login').textContent=t('Sign in','පිවිසෙන්න')
-    return
-   }
-   const auth=await api('/auth/v1/verify','POST',{email,token:code.value.trim(),type:'email'})
-   const token=auth.access_token
-   if(!token)throw Error()
-   let [row]=await api('/rest/v1/rupee_books?select=revision,book','GET',null,token)
-   if(get('auth')!==form)return
-   if(!row){
-    if(!state.banks||!confirm(t('Upload this browser’s ledger and profile to your new private account?','මෙම උපාංගයේ ගනුදෙනු සහ පැතිකඩ නව Cloud ගිණුමට යවන්නද?'))){
-     alert(t('Set up this device or sign in on the device with your records first.','මුලින් ගනුදෙනු තිබෙන උපාංගයෙන් පිවිසෙන්න.'));return
-    }
-    ;[row]=await api('/rest/v1/rupee_books','POST',{book:state},token)
-   }
-   if(get('auth')!==form)return
-   if(!row?.book?.banks||!validBackup(row.book))throw Error()
-   session={email,token,revision:row.revision};state=row.book;home()
-  }catch{if(get('auth')===form)get('authError').textContent=t('Sign-in failed. Check your email code and connection.','පිවිසීම අසාර්ථකයි. කේතය සහ සම්බන්ධතාවය බලන්න.')}
-  finally{busy=false;if(get('auth')===form)get('login').disabled=false}
+ const sent=localStorage.getItem(key),ver=await writeCloud(sent,session.ver)
+ if(session?.uid!==uid)return
+ if(ver){
+  const changed=localStorage.getItem(key)!==sent
+  setSession({...session,ver,dirty:changed});if(changed)sync()
+  return
  }
-}
-async function api(path,method,body,token){
- const headers={apikey:publishableKey,'Content-Type':'application/json'}
- if(token){headers.Authorization='Bearer '+token;headers.Prefer='return=representation'}
- const r=await fetch(cloudURL+path,{method,headers,cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(20000)})
- if(!r.ok)throw Error()
- return r.json()
-}
-async function cloudSave(next){
- if(busy)return
- busy=true;get('app').inert=true
- try{
-  const n=session.revision
-  const [row]=await api('/rest/v1/rupee_books?revision=eq.'+n,'PATCH',{book:next,revision:n+1},session.token)
-  if(row?.revision!==n+1)throw Error()
-  state=next;session.revision=n+1;home()
- }catch{alert(t('Save unconfirmed. Sign in again to check the latest version before retrying.','සුරැකීම තහවුරු වී නැහැ. නැවත පිවිසී අලුත්ම සටහන් බලන්න.'));home()}
- finally{busy=false;get('app').inert=false}
+ const c=await readCloud()
+ const theirs=c&&confirm(t('Another device changed your data. OK: use that data (changes here are lost). Cancel: keep this phone’s data.','වෙනත් device එකකින් දත්ත වෙනස් වී ඇත. OK: ඒ දත්ත ගන්න (මෙහි වෙනස්කම් නැති වේ). Cancel: මේ phone එකේ දත්ත තියාගන්න.'))
+ if(theirs){applyCloud(c.data);setSession({...session,ver:c.ver,dirty:false})}
+ else{setSession({...session,ver:c?.ver||null});sync()}
 }
 function save(next){
- if(session)return cloudSave(next)
  try{localStorage.setItem(key,JSON.stringify(next));state=next;home()}
- catch{alert(t('Unable to save. Check browser storage.','සුරැකීමට නොහැක. බ්‍රවුසරයේ ගබඩාව පරීක්ෂා කරන්න.'))}
+ catch{alert(t('Unable to save. Check browser storage.','සුරැකීමට නොහැක. බ්‍රවුසරයේ ගබඩාව පරීක්ෂා කරන්න.'));return}
+ if(session){setSession({...session,dirty:true});sync()}
 }
+const cloudButton=()=>'<button onclick="account()">👤 '+(session?t('Cloud account','Cloud ගිණුම'):t('Register / Sign in','ලියාපදිංචිය / පිවිසීම'))+'</button>'
+function account(){
+ const top='<button class="link" onclick="startView()">‹ RUPEE</button><h1>👤 '+t('Cloud account','Cloud ගිණුම')+'</h1>'
+ if(session)return show(top+'<p><b>'+esc(session.email)+'</b></p><p>'+(session.dirty?t('Waiting to upload','Upload වීමට ඇත'):t('Synced','Sync වී ඇත'))+'</p><button onclick="sync().then(account)">⟳ Sync</button><button onclick="signOut()">'+t('Sign out','ඉවත් වෙන්න')+'</button>')
+ show(top+'<label>Email<input id="email" type="email" autocomplete="username"></label><label>Password<input id="pass" type="password" autocomplete="current-password"></label><p role="alert" class="up" id="amsg"></p><button class="primary" onclick="signIn(false)">'+t('Sign in','පිවිසෙන්න')+'</button><button onclick="signIn(true)">'+t('Create account','අලුත් ගිණුමක් හදන්න')+'</button><button class="link" onclick="resetPassword()">'+t('Forgot password?','Password අමතකද?')+'</button><p>'+t('Your entries are saved to Google Firebase. The app operator can access them.','ඔබේ සටහන් Google Firebase හි සුරැකේ. App එක පවත්වාගෙන යන කෙනාට ඒවා බැලිය හැක.')+'</p>')
+}
+async function signIn(create){
+ const email=get('email').value.trim(),password=get('pass').value,say=m=>{if(get('amsg'))get('amsg').textContent=m}
+ if(!email||password.length<8)return say(t('Enter your email and a password of 8 or more characters.','Email එක සහ අකුරු 8ක හෝ වැඩි password එකක් දාන්න.'))
+ if(create&&!state.opening)return say(t('Finish setup first.','මුලින් setup එක අවසන් කරන්න.'))
+ say('…')
+ try{
+  const d=await authCall(create?'signUp':'signInWithPassword',{email,password,returnSecureToken:true})
+  token=d.idToken;expires=Date.now()+(d.expiresIn-60)*1000
+  setSession({email,uid:d.localId,refresh:d.refreshToken,ver:null,dirty:false})
+  const c=await readCloud()
+  if(c){
+   if(state.opening&&!confirm(t('Replace the data on this phone with your account data?','මේ phone එකේ දත්ත වෙනුවට ගිණුමේ දත්ත ගන්නද?'))){setSession(null);return say('')}
+   applyCloud(c.data);setSession({...session,ver:c.ver})
+  }else if(state.opening){
+   if(!create&&!confirm(t('Upload this phone’s data to this account?','මේ phone එකේ දත්ත මේ ගිණුමට යවන්නද?'))){setSession(null);return say('')}
+   setSession({...session,dirty:true});await sync()
+  }
+  startView()
+ }catch(e){
+  setSession(null)
+  say(/EMAIL_EXISTS/.test(e.message)?t('That email already has an account.','ඒ email එකට ගිණුමක් දැනටමත් ඇත.'):/INVALID|NOT_FOUND|DISABLED/.test(e.message)?t('Wrong email or password.','Email හෝ password වැරදියි.'):/TOO_MANY/.test(e.message)?t('Too many tries. Try later.','වාර ගණන වැඩියි. පසුව උත්සාහ කරන්න.'):t('Could not connect. Try again.','සම්බන්ධ විය නොහැක. නැවත උත්සාහ කරන්න.'))
+ }
+}
+async function resetPassword(){
+ const email=get('email').value.trim()
+ if(!email)return get('amsg').textContent=t('Enter your email first.','මුලින් email එක දාන්න.')
+ try{await authCall('sendOobCode',{requestType:'PASSWORD_RESET',email});get('amsg').textContent=t('If that account exists, a reset email was sent.','ගිණුමක් තිබේ නම් reset email එකක් යවා ඇත.')}
+ catch{get('amsg').textContent=t('Could not send. Try again.','යැවිය නොහැකි විය.')}
+}
+function signOut(){
+ if(session?.dirty&&!confirm(t('Some changes are not uploaded. Sign out anyway?','සමහර වෙනස්කම් upload වී නැත. එසේම ඉවත් වන්නද?')))return
+ setSession(null);account()
+}
+addEventListener('online',sync)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
 function show(html){document.documentElement.lang=state.si?'si':'en';get('app').innerHTML=html;window.scrollTo(0,0)}
 function backup(){
  const a=document.createElement('a')
@@ -207,7 +245,7 @@ function nav(page){
 }
 function settings(){
  show(back()+'<h1>'+t('User Settings','පරිශීලක සැකසුම්')+'</h1>'+
- '<label>Language · භාෂාව<select onchange="save({...state,si:!!+this.value});if(!session)settings()">'+options(['English','සිංහල'],+state.si)+'</select></label>'+
+ '<label>Language · භාෂාව<select onchange="save({...state,si:!!+this.value});settings()">'+options(['English','සිංහල'],+state.si)+'</select></label>'+
  '<button onclick="setup()">'+t('Banks & profile','බැංකු සහ පැතිකඩ')+'</button><button onclick="preferences()">'+t('Future WhatsApp summaries','ඉදිරියේදී WhatsApp වාර්තා')+'</button>'+
  '<button onclick="setupPhone()">iPhone Shortcuts · SMS</button><button onclick="categories()">'+t('Expense & income categories','වියදම් සහ ආදායම් වර්ග')+'</button>'+cloudButton()+
  '<h2>'+t('Your data','ඔබේ දත්ත')+'</h2><p>'+(session?t('Cloud account','Cloud ගිණුම'):t('Saved in this browser. Keep backups private.','දත්ත මෙම බ්‍රවුසරයේ සුරැකේ. Backup ගොනු ආරක්ෂිතව තබාගන්න.'))+'</p><button onclick="backup()">↓ '+t('Download backup','Backup එකක් බාගන්න')+'</button>'+restoreButton()+
@@ -532,6 +570,11 @@ function incoming(){
  history.replaceState(null,'',location.pathname+location.search)
  if(hash==='#shortcuts')return setupPhone()
  if(hash==='#test')return samplePhone()
+ if(hash.startsWith('#sms=')&&state.opening&&state.banks?.length){
+  let text=''
+  try{text=decodeURIComponent(hash.slice(5))}catch{}
+  if(text){pasteSMS();previewSMS(undefined,text.slice(0,1800));return}
+ }
  let a
  try{if(hash.startsWith('#r1='))a=decodeAlert(decodeURIComponent(hash.slice(4)))}catch{}
  if(!a){startView();if(hash.startsWith('#sms=')||hash.startsWith('#r1='))alert(t('Unsupported link. Use Add transaction → Paste bank SMS.','මෙම link එක හඳුනාගත නොහැක. නව ගනුදෙනුව → SMS භාවිත කරන්න.'));return}
@@ -545,5 +588,6 @@ function incoming(){
 
 addEventListener('hashchange',incoming)
 incoming()
+sync()
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js')
 </script></html>
