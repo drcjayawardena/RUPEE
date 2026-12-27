@@ -166,9 +166,10 @@ function save(next){
 }
 const cloudButton=()=>'<button onclick="account()">👤 '+(session?t('Cloud account','Cloud ගිණුම'):t('Register / Sign in','ලියාපදිංචිය / පිවිසීම'))+'</button>'
 function account(){
- const top='<button class="link" onclick="startView()">‹ RUPEE</button><h1>👤 '+t('Cloud account','Cloud ගිණුම')+'</h1>'
+ const gate=!session&&!!state.opening
+ const top=(gate?'':'<button class="link" onclick="startView()">‹ RUPEE</button>')+'<h1>👤 '+t('Cloud account','Cloud ගිණුම')+'</h1>'+(gate?'<p><b>'+t('Register or sign in to continue. Records already on this phone stay.','ඉදිරියට යන්න register වන්න හෝ පිවිසෙන්න. මේ phone එකේ දැනට ඇති සටහන් නැති වෙන්නේ නැහැ.')+'</b></p>':'')
  if(session)return show(top+'<p><b>'+esc(session.email)+'</b></p><p>'+(session.dirty?t('Waiting to upload','Upload වීමට ඇත'):t('Synced','Sync වී ඇත'))+'</p><button onclick="sync().then(account)">⟳ Sync</button><button onclick="signOut()">'+t('Sign out','ඉවත් වෙන්න')+'</button>')
- show(top+'<label>Email<input id="email" type="email" autocomplete="username"></label><label>Password<input id="pass" type="password" autocomplete="current-password"></label><p role="alert" class="up" id="amsg"></p><button class="primary" onclick="signIn(false)">'+t('Sign in','පිවිසෙන්න')+'</button><button onclick="signIn(true)">'+t('Create account','අලුත් ගිණුමක් හදන්න')+'</button><button class="link" onclick="resetPassword()">'+t('Forgot password?','Password අමතකද?')+'</button><p>'+t('Your entries are saved to Google Firebase. The app operator can access them.','ඔබේ සටහන් Google Firebase හි සුරැකේ. App එක පවත්වාගෙන යන කෙනාට ඒවා බැලිය හැක.')+'</p>')
+ show(top+'<label>Email<input id="email" type="email" autocomplete="username"></label><label>Password<input id="pass" type="password" autocomplete="current-password"></label><p role="alert" class="up" id="amsg"></p><button class="primary" onclick="signIn(false)">'+t('Sign in','පිවිසෙන්න')+'</button><button onclick="signIn(true)">'+t('Create account','අලුත් ගිණුමක් හදන්න')+'</button><button class="link" onclick="resetPassword()">'+t('Forgot password?','Password අමතකද?')+'</button>'+(gate?'<button class="link" onclick="backup()">⬇ '+t('Download backup','Backup එකක් බාගන්න')+'</button>':'')+'<p>'+t('Your entries are saved to Google Firebase. The app operator can access them. The dates you use the app are also recorded.','ඔබේ සටහන් Google Firebase හි සුරැකේ. App එක පවත්වාගෙන යන කෙනාට ඒවා බැලිය හැක. ඔබ app එක පාවිච්චි කළ දිනත් සටහන් වේ.')+'</p>')
 }
 async function signIn(create){
  const email=get('email').value.trim(),password=get('pass').value,say=m=>{if(get('amsg'))get('amsg').textContent=m}
@@ -188,6 +189,8 @@ async function signIn(create){
    setSession({...session,dirty:true});await sync()
   }
   startView()
+  ping()
+  if(pending){const h=pending;pending='';location.hash=h}
  }catch(e){
   setSession(null)
   say(/EMAIL_EXISTS/.test(e.message)?t('That email already has an account.','ඒ email එකට ගිණුමක් දැනටමත් ඇත.'):/INVALID|NOT_FOUND|DISABLED/.test(e.message)?t('Wrong email or password.','Email හෝ password වැරදියි.'):/TOO_MANY/.test(e.message)?t('Too many tries. Try later.','වාර ගණන වැඩියි. පසුව උත්සාහ කරන්න.'):t('Could not connect. Try again.','සම්බන්ධ විය නොහැක. නැවත උත්සාහ කරන්න.'))
@@ -205,6 +208,43 @@ function signOut(){
 }
 addEventListener('online',sync)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
+// ---- Usage dates for the admin dashboard (no amounts, banks or names) ----
+let admin=false
+const FB_ROOT=FB_DOCS.replace(/users\/$/,'')
+const fsCall=async(path,opt={})=>fetch(FB_ROOT+path,{cache:'no-store',...opt,headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'}})
+async function ping(){
+ if(!session)return
+ const uid=session.uid,day=today()
+ try{
+  admin=(await fsCall('admins/'+uid)).ok
+  if(session?.seen===day)return
+  const old=await fsCall('stats/'+uid)
+  if(!old.ok&&old.status!==404)return
+  const fields={last:{stringValue:day}}
+  if(old.status===404)fields.first={stringValue:day}
+  const r=await fsCall('stats/'+uid+(old.ok?'?updateMask.fieldPaths=last':''),{method:'PATCH',body:JSON.stringify({fields})})
+  if(r.ok&&session?.uid===uid)setSession({...session,seen:day})
+ }catch{}
+}
+async function dashboard(){
+ show(back()+'<h1>📊 Admin</h1><p id="astat">…</p>')
+ try{
+  const list=[];let page=''
+  do{
+   const r=await fsCall('stats?pageSize=300'+(page?'&pageToken='+encodeURIComponent(page):''))
+   if(!r.ok)throw 0
+   const d=await r.json()
+   for(const x of d.documents||[])list.push({first:x.fields?.first?.stringValue||'',last:x.fields?.last?.stringValue||''})
+   page=d.nextPageToken
+  }while(page)
+  const since=n=>new Date(Date.parse(today())-(n-1)*864e5).toISOString().slice(0,10)
+  const count=(k,n)=>list.filter(x=>x[k]>=since(n)).length
+  const line=(label,v)=>'<div class="row">'+label+'<b>'+v+'</b></div>'
+  if(get('astat'))get('astat').outerHTML='<div class="box">'+line(t('Registered users','ලියාපදිංචි users'),list.length)+line(t('New today','අද අලුත්'),count('first',1))+line(t('New in 7 days','දවස් 7 තුළ අලුත්'),count('first',7))+line(t('Active today','අද පාවිච්චි කළ'),count('last',1))+line(t('Active in 7 days','දවස් 7 තුළ පාවිච්චි කළ'),count('last',7))+line(t('Active in 30 days','දවස් 30 තුළ පාවිච්චි කළ'),count('last',30))+'</div>'
+ }catch{if(get('astat'))get('astat').textContent=t('Could not load. Check the connection and rules.','Load කළ නොහැකි විය. Internet සහ rules බලන්න.')}
+}
+addEventListener('online',ping)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)ping()})
 function show(html){document.documentElement.lang=state.si?'si':'en';get('app').innerHTML=html;window.scrollTo(0,0)}
 function backup(){
  const a=document.createElement('a')
@@ -247,7 +287,7 @@ function settings(){
  show(back()+'<h1>'+t('User Settings','පරිශීලක සැකසුම්')+'</h1>'+
  '<label>Language · භාෂාව<select onchange="save({...state,si:!!+this.value});settings()">'+options(['English','සිංහල'],+state.si)+'</select></label>'+
  '<button onclick="setup()">'+t('Banks & profile','බැංකු සහ පැතිකඩ')+'</button><button onclick="preferences()">'+t('Future WhatsApp summaries','ඉදිරියේදී WhatsApp වාර්තා')+'</button>'+
- '<button onclick="setupPhone()">iPhone Shortcuts · SMS</button><button onclick="categories()">'+t('Expense & income categories','වියදම් සහ ආදායම් වර්ග')+'</button>'+cloudButton()+
+ '<button onclick="setupPhone()">iPhone Shortcuts · SMS</button><button onclick="categories()">'+t('Expense & income categories','වියදම් සහ ආදායම් වර්ග')+'</button>'+cloudButton()+(admin?'<button onclick="dashboard()">📊 Admin</button>':'')+
  '<h2>'+t('Your data','ඔබේ දත්ත')+'</h2><p>'+(session?t('Cloud account','Cloud ගිණුම'):t('Saved in this browser. Keep backups private.','දත්ත මෙම බ්‍රවුසරයේ සුරැකේ. Backup ගොනු ආරක්ෂිතව තබාගන්න.'))+'</p><button onclick="backup()">↓ '+t('Download backup','Backup එකක් බාගන්න')+'</button>'+restoreButton()+
  '<button onclick="refreshApp()">↻ '+t('Refresh to latest version','අලුත් version එකට Refresh කරන්න')+'</button><button onclick="shareApp()">↗ '+t('Share RUPEE','RUPEE බෙදාගන්න')+'</button>'+nav('settings'))
 }
@@ -275,6 +315,7 @@ function mark(i){
  return typeof logo==='string'?'<img class="bankmark" alt="" src="data:image/png;base64,'+logo+'">':'<span class="bankmark">'+(i===state.banks.length?'▤':esc(state.banks[i].slice(0,2).toUpperCase()))+'</span>'
 }
 function home(){
+ if(!session)return account()
  const s=ledger(state.opening,state.tx,today())
  const arrow='<span class="chev">›</span>'
  show('<header><span class="row"><img src="coin.svg" alt="">RUPEE</span><button class="link" onclick="shareApp()">↗ '+t('Share','බෙදාගන්න')+'</button></header><small>'+(session?'☁ '+esc(session.email)+' · ':'')+esc(state.profile?.name||'')+'</small>'+
@@ -578,11 +619,13 @@ function samplePhone(){
  show('<h1>'+t('Test only','පරීක්ෂණයක් පමණි')+'</h1><div class="box">'+a.bank+' · Rs. '+(a.amount/100).toFixed(2)+'<br>'+a.date+' · '+a.time+'</div><p>'+t('No entry saved. This tests the reader, not your iPhone automation.','සුරැකුවේ නැහැ. මෙය RUPEE පණිවිඩය කියවන කොටසට පමණක් කළ පරීක්ෂණයකි.')+'</p><button onclick="startView()">RUPEE</button>')
 }
 function startView(){state.opening?(state.banks?home():setup()):welcome()}
+let pending=''
 function incoming(){
  smsDraft=null
  const hash=location.hash
  if(!hash)return startView()
  history.replaceState(null,'',location.pathname+location.search)
+ if(!session&&state.opening){pending=hash;return account()}
  if(hash==='#shortcuts')return setupPhone()
  if(hash==='#test')return samplePhone()
  if(hash.startsWith('#sms=')&&state.opening&&state.banks?.length){
@@ -604,5 +647,6 @@ function incoming(){
 addEventListener('hashchange',incoming)
 incoming()
 sync()
+ping()
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js')
 </script></html>
