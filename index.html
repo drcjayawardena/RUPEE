@@ -137,29 +137,61 @@ async function writeCloud(text,ver){
  throw Error('write')
 }
 function applyCloud(data){localStorage.setItem(key,JSON.stringify(data));state=data;if(document.querySelector('.hero'))home()}
+// A rejected compare-and-set must never advance the base version or retry against a newer book.
+const holdKey=uid=>syncKey+'.paused.'+uid
+const paused=()=>!!session&&(session.paused||localStorage.getItem(holdKey(session.uid))!==null)
+const pauseNote=()=>t('Sync paused. This device and the cloud differ. Export both privately before reconciliation.','Sync නතර කළා. මෙහි සහ Cloud පිටපත් වෙනස්. සැසඳීමට පෙර දෙකම පෞද්ගලිකව බාගන්න.')
+async function holdSync(){
+ const uid=session.uid
+ setSession({...session,paused:true,dirty:true})
+ try{localStorage.setItem(holdKey(uid),localStorage.getItem(key))}finally{account()}
+ // Cache a separate recovery copy without applying it or accepting its version.
+ try{
+  const c=await readCloud()
+  if(c&&session?.uid===uid&&paused())localStorage.setItem(holdKey(uid)+'.remote',JSON.stringify(c.data))
+ }catch{/* Offline or quota exceeded: the conditional write failed, so the cloud still owns its copy. */}
+}
+function exportDevice(){
+ const copy=JSON.parse(localStorage.getItem(holdKey(session.uid))||'null')
+ backup(copy||state,'device')
+}
+async function exportRemote(){
+ const uid=session?.uid
+ if(!uid||!paused())return
+ try{
+  const snapshot=localStorage.getItem(holdKey(uid)+'.remote')
+  if(snapshot)return backup(JSON.parse(snapshot),'cloud')
+  const c=await readCloud()
+  if(session?.uid!==uid||!paused())return
+  if(!c)throw Error()
+  backup(c.data,'cloud')
+ }catch{alert(t('Cloud copy unavailable. Keep your local backup.','Cloud පිටපත ලබාගත නොහැක. මෙහි backup එක තබාගන්න.'))}
+}
 let syncing=Promise.resolve()
 const sync=()=>syncing=syncing.then(runSync).catch(()=>{})
 async function runSync(){
- if(!session)return
+ if(!session||paused())return
  const uid=session.uid
  if(!session.dirty){
   const c=await readCloud()
-  if(c&&session?.uid===uid&&!session.dirty&&c.ver!==session.ver){applyCloud(c.data);setSession({...session,ver:c.ver})}
+  if(c&&session?.uid===uid&&!session.dirty&&!paused()&&c.ver!==session.ver){
+   if(!session.ver&&state.opening&&JSON.stringify(c.data)!==JSON.stringify(state))return holdSync()
+   if(!document.querySelector('.hero')&&state.opening)return
+   applyCloud(c.data);setSession({...session,ver:c.ver})
+  }
   return
  }
  const sent=localStorage.getItem(key),ver=await writeCloud(sent,session.ver)
- if(session?.uid!==uid)return
+ if(session?.uid!==uid||paused())return
  if(ver){
   const changed=localStorage.getItem(key)!==sent
   setSession({...session,ver,dirty:changed});if(changed)sync()
   return
  }
- const c=await readCloud()
- const theirs=c&&confirm(t('Another device changed your data. OK: use that data (changes here are lost). Cancel: keep this phone’s data.','වෙනත් device එකකින් දත්ත වෙනස් වී ඇත. OK: ඒ දත්ත ගන්න (මෙහි වෙනස්කම් නැති වේ). Cancel: මේ phone එකේ දත්ත තියාගන්න.'))
- if(theirs){applyCloud(c.data);setSession({...session,ver:c.ver,dirty:false})}
- else{setSession({...session,ver:c?.ver||null});sync()}
+ return holdSync()
 }
 function save(next){
+ if(paused()){account();return}
  try{localStorage.setItem(key,JSON.stringify(next));state=next;home()}
  catch{alert(t('Unable to save. Check browser storage.','සුරැකීමට නොහැක. බ්‍රවුසරයේ ගබඩාව පරීක්ෂා කරන්න.'));return}
  if(session){setSession({...session,dirty:true});sync()}
@@ -168,6 +200,7 @@ const cloudButton=()=>'<button onclick="account()">👤 '+(session?t('Cloud acco
 function account(){
  const gate=!session&&!!state.opening
  const top=(gate?'':'<button class="link" onclick="startView()">‹ RUPEE</button>')+'<h1>👤 '+t('Cloud account','Cloud ගිණුම')+'</h1>'+(gate?'<p><b>'+t('Register or sign in to continue. Records already on this phone stay.','ඉදිරියට යන්න register වන්න හෝ පිවිසෙන්න. මේ phone එකේ දැනට ඇති සටහන් නැති වෙන්නේ නැහැ.')+'</b></p>':'')
+ if(paused())return show(top+'<p role="alert">'+pauseNote()+'</p><button onclick="exportDevice()">'+t('Download device copy','මෙහි පිටපත බාගන්න')+'</button><button onclick="exportRemote()">'+t('Download cloud copy','Cloud පිටපත බාගන්න')+'</button><button onclick="signOut()">'+t('Sign out','ඉවත් වෙන්න')+'</button>')
  if(session)return show(top+'<p><b>'+esc(session.email)+'</b></p><p>'+(session.dirty?t('Waiting to upload','Upload වීමට ඇත'):t('Synced','Sync වී ඇත'))+'</p><button onclick="sync().then(account)">⟳ Sync</button><button onclick="signOut()">'+t('Sign out','ඉවත් වෙන්න')+'</button>')
  show(top+'<label>Email<input id="email" type="email" autocomplete="username"></label><label>Password<input id="pass" type="password" autocomplete="current-password"></label><p role="alert" class="up" id="amsg"></p><button class="primary" onclick="signIn(false)">'+t('Sign in','පිවිසෙන්න')+'</button><button onclick="signIn(true)">'+t('Create account','අලුත් ගිණුමක් හදන්න')+'</button><button class="link" onclick="resetPassword()">'+t('Forgot password?','Password අමතකද?')+'</button>'+(gate?'<button class="link" onclick="backup()">⬇ '+t('Download backup','Backup එකක් බාගන්න')+'</button>':'')+'<p>'+t('Your entries are saved to Google Firebase. The app operator can access them. The dates you use the app are also recorded.','ඔබේ සටහන් Google Firebase හි සුරැකේ. App එක පවත්වාගෙන යන කෙනාට ඒවා බැලිය හැක. ඔබ app එක පාවිච්චි කළ දිනත් සටහන් වේ.')+'</p>')
 }
@@ -180,6 +213,7 @@ async function signIn(create){
   const d=await authCall(create?'signUp':'signInWithPassword',{email,password,returnSecureToken:true})
   token=d.idToken;expires=Date.now()+(d.expiresIn-60)*1000
   setSession({email,uid:d.localId,refresh:d.refreshToken,ver:null,dirty:false})
+  if(paused())return account()
   const c=await readCloud()
   if(c){
    if(state.opening&&!confirm(t('Replace the data on this phone with your account data?','මේ phone එකේ දත්ත වෙනුවට ගිණුමේ දත්ත ගන්නද?'))){setSession(null);return say('')}
@@ -203,7 +237,8 @@ async function resetPassword(){
  catch{get('amsg').textContent=t('Could not send. Try again.','යැවිය නොහැකි විය.')}
 }
 function signOut(){
- if(session?.dirty&&!confirm(t('Some changes are not uploaded. Sign out anyway?','සමහර වෙනස්කම් upload වී නැත. එසේම ඉවත් වන්නද?')))return
+ if(session?.paused&&!localStorage.getItem(holdKey(session.uid)))return alert(pauseNote())
+ if(!paused()&&session?.dirty&&!confirm(t('Some changes are not uploaded. Sign out anyway?','සමහර වෙනස්කම් upload වී නැත. එසේම ඉවත් වන්නද?')))return
  setSession(null);account()
 }
 addEventListener('online',sync)
@@ -245,20 +280,12 @@ async function dashboard(){
 }
 addEventListener('online',ping)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)ping()})
-function autoSMS(){
- const step=x=>'<li style="margin-bottom:8px">'+x+'</li>'
- const link=(id,n)=>'<a href="https://www.icloud.com/shortcuts/'+id+'" target="_blank" rel="noopener" style="display:block;padding:14px;font-size:18px">⚡ Shortcut '+n+' '+t('— Add','— Add කරන්න')+'</a>'
- show(back()+'<h1>⚡ '+t('Auto SMS (iPhone)','Auto SMS (iPhone)')+'</h1><p><b>'+t('Needs iOS 27. Check: Settings → General → About.','iOS 27 ඕන. බලන්න: Settings → General → About.')+'</b></p><ol>'+
- step(t('Tap each link below and choose Add Shortcut.','පල්ලෙහා link දෙකම ඔබා Add Shortcut ඔබන්න.'))+'</ol><div class="box">'+link('0e751c6037884531ba18e5528a0a4c03',1)+link('84fc5da8a46d4599a62010fcef71dae5',2)+'</div><ol start="2">'+
- step(t('In the Shortcuts app open each one, tap › beside “When I receive a message”: Enabled ON, Confirm Before Run OFF.','Shortcuts app එකේ එක එක open කර “When I receive a message” ළඟ › ඔබන්න: Enabled ON, Confirm Before Run OFF.'))+
- step(t('If you see “Sender is Sender”, remove that line with ⊖.','“Sender is Sender” පේළියක් තිබේ නම් ⊖ ඔබා අයින් කරන්න.'))+
- step(t('Register in the same browser that the shortcut opens (your default browser).','Shortcut එක open කරන browser එකේම (default browser) register වන්න.'))+'</ol>')
-}
+function autoSMS(){setupPhone()}
 function show(html){document.documentElement.lang=state.si?'si':'en';get('app').innerHTML=html;window.scrollTo(0,0)}
-function backup(){
+function backup(data=state,label="backup"){
  const a=document.createElement('a')
- a.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}))
- a.download='rupee-backup-'+today()+'.json'
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+ a.download='rupee-'+label+'-'+today()+'.json'
  document.body.append(a);a.click();a.remove()
  setTimeout(()=>URL.revokeObjectURL(a.href),10000)
 }
@@ -324,7 +351,7 @@ function mark(i){
  return typeof logo==='string'?'<img class="bankmark" alt="" src="data:image/png;base64,'+logo+'">':'<span class="bankmark">'+(i===state.banks.length?'▤':esc(state.banks[i].slice(0,2).toUpperCase()))+'</span>'
 }
 function home(){
- if(!session)return account()
+ if(!session||paused())return account()
  const s=ledger(state.opening,state.tx,today())
  const arrow='<span class="chev">›</span>'
  show('<header><span class="row"><img src="coin.svg" alt="">RUPEE</span><button class="link" onclick="shareApp()">↗ '+t('Share','බෙදාගන්න')+'</button></header><small>'+(session?'☁ '+esc(session.email)+' · ':'')+esc(state.profile?.name||'')+'</small>'+
@@ -447,27 +474,10 @@ async function previewSMS(link,token){
  a.repeat=repeat
  const shop=raw.replace(/\s+/g,' ').match(/\bat ([A-Za-z][A-Za-z0-9 &'.\/-]{1,40}?)(?=\.? (?:Avl|on\b|using\b|Bal)|\. |$)/)
  if(shop&&!link)a.shop=shop[1]
- // Central Finance says "authorized" for money going out and coming in: decide from the balance
- let either=(a.cf||a.ceft)&&a.bal===undefined
- if(a.cf&&bank>=0&&a.bal!==undefined){
-  const change=a.bal-ledger(state.opening,state.tx,today()).b[bank]
-  a.credit=change===a.amount
-  either=!a.credit&&change!==-a.amount
- }
+ // An authorization or CEFT notice alone does not determine direction or ownership.
+ const either=!!(a.cf||a.ceft)
  const inward=a.credit?1:0
- const open=state.tx.filter(x=>!a.atm&&x.type===2&&x.sms&&!x.sms2&&x.amount===a.amount&&x.date===(a.date||today())&&x.src!==bank&&(bank<0||(either?[x.from,x.to].includes(bank):(inward?x.to:x.from)===bank)))
- const sec=v=>v.split(':').reduce((n,x,k)=>n+x*[3600,60,1][k],0)
- const near=open.filter(x=>bank>=0&&a.time&&x.time&&Math.abs(sec(a.time)-sec(x.time))<=600)
- if(near.length===1){
-  const x=near[0],before=ledger(state.opening,state.tx,today()).b[bank]
-  const next={...state,tx:state.tx.map(y=>y===x?{...x,sms2:a.id,sig2:a.sig}:y)}
-  const delta=settle(next,a,bank,before,x.date)
-  if(delta){const y=next.tx.find(y=>y.sms2===a.id);y.adj=[...(y.adj||[]),[bank,delta]]}
-  smsDraft=null
-  save(next)
-  alert(t('This transfer was already counted.','මේ මාරුව දැනටමත් ගණන් ගෙන ඇත.'))
-  return
- }
+ const open=state.tx.filter(x=>bank>=0&&a.date&&!a.atm&&x.type===2&&x.sms&&!x.sms2&&x.amount===a.amount&&x.date===a.date&&Number.isInteger(x.src)&&x.src!==bank&&((a.cf?[x.from,x.to].includes(bank):(inward?x.to:x.from)===bank)))
  const big=(label,call)=>'<button type="button" style="font-size:18px;padding:16px" onclick="'+call+'">'+label+'</button>'
  const accounts=mode=>names().map((n,i)=>i===bank?'':big('🔁 '+esc(n),'quickSave('+mode+','+i+')')).join('')
  const spend='<h2>'+t('Spent on what?','මොකටද වියදම් වුණේ?')+'</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+cats().map((n,i)=>big(esc(n),'quickSave(0,'+i+')')).join('')+'</div>'
@@ -475,25 +485,18 @@ async function previewSMS(link,token){
  const out='<h2>'+t('To my own account','මගේ ගිණුමකට')+'</h2>'+accounts(2),into='<h2>'+t('From my own account','මගේ ගිණුමකින්')+'</h2>'+accounts(3)
  show(back()+'<h1>'+(either?'':inward?'⬇ ':'⬆ ')+money(a.amount)+'</h1><p>'+(a.shop?'🏪 '+esc(a.shop)+' · ':'')+(a.date||today())+' '+a.time+'</p>'+
  (bank<0?'<label>'+t('Bank','බැංකුව')+'<select id="bankId"><option value="">—</option>'+options(state.banks.map(esc),-1)+'</select></label>':'<input type="hidden" id="bankId" value="'+bank+'"><p><b>'+esc(state.banks[bank])+'</b></p>')+
+ (Number.isFinite(a.bal)?'<p>'+t('SMS balance','SMS ශේෂය')+' '+money(a.bal)+(bank<0?'':' · '+t('Current ledger','දැනට සටහන් අනුව')+' '+money(ledger(state.opening,state.tx,today()).b[bank]))+'</p>':'')+
  (a.undated?'<p>'+t('No date in this alert. Check Activity first.','මේ පණිවිඩයේ දිනයක් නැහැ. කලින් සටහන් බලන්න.')+'</p>':'')+
  (repeat&&!a.undated?'<p class="up">'+t('Possible duplicate. Check Activity before saving.','මෙය දැනටමත් සටහන් වී තිබිය හැක. කලින් සටහන් බලන්න.')+'</p>':'')+
  '<p role="alert" class="up" id="msg"></p>'+
- open.map(x=>'<button onclick="pair('+state.tx.indexOf(x)+')">'+t('Link to existing transfer','කලින් මාරුවට සම්බන්ධ කරන්න')+' · '+esc(names()[x.from])+' → '+esc(names()[x.to])+'</button>').join('')+
+ open.map(x=>'<button onclick="pair('+state.tx.indexOf(x)+')">'+t('Link to existing transfer','කලින් මාරුවට සම්බන්ධ කරන්න')+' · '+esc(names()[x.from])+' → '+esc(names()[x.to])+' · '+esc(x.time||x.date)+' · '+money(x.amount)+'</button>').join('')+
  (a.atm?big('🏧 ATM → '+esc(names().at(-1)),'quickSave(2,'+state.banks.length+')'):either?spend+earn+out+into:inward?earn+into:spend+out)+
  '<button onclick="home()">'+t('Cancel','අවලංගු කරන්න')+'</button>')
-}
-// Match the bank balance to the SMS balance, unless a newer SMS has already set it
-function settle(next,a,i,before,date){
- if(a.bal===undefined)return 0
- const name=next.banks[i],at=date+' '+a.time,older=a.time&&at<(next.balAt?.[name]||'')
- const delta=(older?before:a.bal)-ledger(next.opening,next.tx,today()).b[i]
- next.opening=next.opening.slice();next.opening[i]+=delta
- if(!older)next.balAt={...next.balAt,[name]:at}
- return delta
+ a.matches=open
 }
 function pair(j){
  const a=smsDraft,x=state.tx[j]
- if(!a||!x||x.sms2||!confirm(t('Same transfer? Link only, without changing balances.','එකම මුදල් මාරුවද? ශේෂ වෙනස් නොකර සම්බන්ධ කරන්නද?')))return
+ if(!a||!x||!a.matches?.includes(x)||x.sms2||!confirm(t('Same transfer? Link only, without changing balances.','එකම මුදල් මාරුවද? ශේෂ වෙනස් නොකර සම්බන්ධ කරන්නද?')))return
  smsDraft=null
  save({...state,tx:state.tx.map(y=>y===x?{...x,sms2:a.id,sig2:a.sig}:y)})
 }
@@ -507,11 +510,8 @@ function quickSave(mode,other){
  if(a.repeat&&!confirm(t('A similar entry may exist. Is this a separate transaction?','සමාන සටහනක් තිබිය හැක. මෙය වෙනම ගනුදෙනුවක්ද?')))return
  const rows=[row]
  if(a.atm&&a.fee)rows.push({...row,amount:a.fee,type:0,to:5})
- const before=ledger(state.opening,state.tx,today()).b[i]
- if(a.bal===undefined&&mode!==1&&ledger(state.opening,state.tx,today()).b[row.from]<row.amount&&!confirm(t('Negative balance. Check for missing deposits. Continue?','ශේෂය ඍණ වේ. ලැබීම් පරීක්ෂා කරන්න. ඉදිරියට යන්නද?')))return
+ if(mode!==1&&ledger(state.opening,state.tx,today()).b[row.from]<row.amount+(a.fee||0)&&!confirm(t('Negative balance. Check for missing deposits. Continue?','ශේෂය ඍණ වේ. ලැබීම් පරීක්ෂා කරන්න. ඉදිරියට යන්නද?')))return
  const next={...state,tx:[...rows,...state.tx]}
- const delta=settle(next,a,i,before,date)
- if(delta)row.adj=[[i,delta]]
  smsDraft=null
  save(next)
 }
@@ -634,14 +634,11 @@ function incoming(){
  const hash=location.hash
  if(!hash)return startView()
  history.replaceState(null,'',location.pathname+location.search)
+ if(hash.startsWith('#sms=')){pending='';startView();alert(t('Raw SMS links are disabled. Paste the alert inside RUPEE.','SMS link අක්‍රියයි. පණිවිඩය RUPEE තුළ අලවන්න.'));return}
+ if(paused())return account()
  if(!session&&state.opening){pending=hash;return account()}
  if(hash==='#shortcuts')return autoSMS()
  if(hash==='#test')return samplePhone()
- if(hash.startsWith('#sms=')&&state.opening&&state.banks?.length){
-  let text=''
-  try{text=decodeURIComponent(hash.slice(5))}catch{}
-  if(text){pasteSMS();previewSMS(undefined,text.slice(0,1800));return}
- }
  let a
  try{if(hash.startsWith('#r1='))a=decodeAlert(decodeURIComponent(hash.slice(4)))}catch{}
  if(!a){startView();if(hash.startsWith('#sms=')||hash.startsWith('#r1='))alert(t('Unsupported link. Use Add transaction → Paste bank SMS.','මෙම link එක හඳුනාගත නොහැක. නව ගනුදෙනුව → SMS භාවිත කරන්න.'));return}
