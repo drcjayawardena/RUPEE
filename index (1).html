@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#00534e"><title>RUPEE</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="coin.svg">
+<style>
+*{box-sizing:border-box}input[type=date]{-webkit-appearance:none;appearance:none;display:block;max-width:100%;min-height:50px}body{margin:0;background:#e8eeec;color:#112f2b;font:16px/1.5 system-ui,sans-serif}main{max-width:470px;margin:auto;background:linear-gradient(160deg,white,#f4f6f5);min-height:100dvh;padding:28px 20px 55px}button,input,select{font:inherit;color:inherit;border:1px solid #dae2df;border-radius:14px;background:white;padding:13px;width:100%;min-width:0;margin:5px 0 12px}button{cursor:pointer;font-weight:600}button:active{opacity:.75}.primary{background:linear-gradient(125deg,#a31c44,#790c30);color:white;border:none;margin-top:18px}.hero{background:linear-gradient(135deg,#007164,#003c36);color:white;border-radius:20px;border-bottom:4px solid #e8b849;padding:19px;margin:15px 0}.hero strong{font-size:clamp(22px,7vw,32px);letter-spacing:-1px;overflow-wrap:anywhere}.row,header{display:flex;align-items:center;justify-content:space-between;gap:8px}header{font-size:23px;font-weight:800;color:#004f46}header img{width:46px}.link{background:transparent;border:0;font-size:14px;width:auto;padding:7px;margin:0;color:inherit}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.box{border:1px solid #dbe1df;border-radius:16px;background:white;padding:12px;box-shadow:0 3px 12px #102e2508;overflow-wrap:anywhere;min-width:0}.box .row{padding:10px 0;border-bottom:1px solid #eee;font-size:14px}.box .row:last-child{border:0}h2{font-size:18px;margin:20px 0 9px}small,p{color:#60746d;font-size:13px}.up{color:#8d153a}.down{color:#00734f}.welcome{text-align:center;padding-top:5vh}.welcome img{width:65%;max-width:245px;filter:drop-shadow(0 6px 5px #0002)}h1{font-size:25px;letter-spacing:-.6px;margin-bottom:5px}.active{background:#e6f5ed;border-color:#00734f;color:#00534e}label{display:block;font-size:14px;font-weight:600}input,select{font-size:16px;font-weight:400}.gold{width:46px;border:1px solid #dba93e;margin:25px auto}nav{display:flex;justify-content:space-around;margin-top:15px;border-top:1px solid #ddd;padding-top:12px;color:#00534e}.bankmark{width:30px;height:30px;border-radius:8px;object-fit:contain;flex:none;display:grid;place-items:center;color:#00534e;font-size:12px;background:#eff6f4}.acct{border:0;border-radius:0;margin:0;text-align:left}.acct span:nth-child(2){flex:1;min-width:0}.acct b{max-width:48%;text-align:right}.chev{color:#42746c;font-size:22px;line-height:1}.metric{text-align:left;margin:0}.metric b{display:block;margin-top:8px;font-size:15px}.daily{margin:14px 0;border-left:3px solid #dfa936;padding-left:10px;font-size:14px}nav{position:sticky;bottom:0;background:#f7faf9;padding:7px 0 calc(7px + env(safe-area-inset-bottom));gap:4px}nav button.link{min-height:44px}.entry{margin-top:10px}.entry .link{min-height:44px}main{padding-bottom:12px}button{overflow-wrap:anywhere}#choices:empty{display:none}
+button{overflow-wrap:anywhere}#choices button{font-size:14px;margin:0}#choices{gap:8px}button:disabled{opacity:.7}</style><main id="app"></main>
+<script>
+const key='rupee.ledger.v1',get=id=>document.getElementById(id)
+let state={si:false,opening:null,tx:[]},hide=false
+try{state=JSON.parse(localStorage.getItem(key))||state}catch{}
+const t=(en,si)=>state.si?si:en
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const legacy=['Sampath Bank','HNB','Central Finance']
+const names=()=>[...(state.banks||legacy).map(esc),t('Cash','අතේ මුදල්')]
+const bankList=[...legacy,'Bank of Ceylon','Commercial Bank','DFCC Bank','NDB','Nations Trust Bank','NSB','Pan Asia Bank','People’s Bank','Seylan Bank','Amana Bank','Bank of China','Cargills Bank','Citibank','Deutsche Bank','Habib Bank','HSBC','Indian Bank','Indian Overseas Bank','MCB Bank','Public Bank','Standard Chartered','State Bank of India','Union Bank','HDFC Bank','RDB','SDB Bank','SMIB','Sri Lanka Savings Bank']
+const requiredAccount=i=>state.opening[i]!==0||state.tx.some(a=>a.from===i||(a.type===2&&a.to===i))||state.tx.some(x=>x.adj?.some(([j])=>j===i))
+let draft
+function setup(){
+ const old=state.opening?(state.banks||legacy):[]
+ draft={old,banks:old.filter((_,i)=>state.banks||requiredAccount(i)),profile:state.profile||{},amounts:new Map()}
+ choose()
+}
+function choose(){
+ const {old,banks}=draft
+ const all=[...new Set([...old,...banks,...bankList])]
+ show('<button class="link" onclick="state.opening?home():welcome()">‹ RUPEE</button><h1>'+t('Which banks do you use?','ඔබ භාවිත කරන බැංකු මොනවාද?')+'</h1><p>'+t('Select any number or continue with cash only. Accounts with balances or records are kept.','බැංකු කිහිපයක් තෝරන්න හෝ අතේ මුදල් පමණක් භාවිත කරන්න. ශේෂ හෝ ගනුදෙනු ඇති ගිණුම් රඳවා ගනී.')+'</p><label>'+t('Choose a bank','බැංකුවක් තෝරන්න')+'<select id="pick"><option value="">＋ '+t('Select','තෝරන්න')+'</option>'+all.map((x,j)=>banks.includes(x)?'':'<option value="'+j+'">'+esc(x)+'</option>').join('')+'</select></label><div id="choices"></div><form id="custom" class="row"><input id="bank" maxlength="45" required placeholder="'+t('Other bank or finance company','වෙනත් බැංකුවක් හෝ මූල්‍ය ආයතනයක්')+'"><button class="link">＋ '+t('Add','එක් කරන්න')+'</button></form><button class="primary" onclick="amounts()">'+t('Continue','ඉදිරියට')+' →</button>')
+ get('pick').onchange=e=>{if(e.target.value!==''){banks.push(all[+e.target.value]);choose()}}
+ banks.forEach(n=>{
+  const b=document.createElement('button'),i=old.indexOf(n)
+  b.disabled=i>=0&&requiredAccount(i)
+  function paint(){const yes=banks.includes(n);b.className=yes?'active':'';b.textContent=(yes?'✓ ':'')+n;b.setAttribute('aria-pressed',yes)}
+  b.onclick=()=>{banks.splice(banks.indexOf(n),1);choose()}
+  paint();b.textContent=n+(b.disabled?' ✓':' ×');get('choices').append(b)
+ })
+ get('custom').onsubmit=e=>{
+  e.preventDefault()
+  const n=get('bank').value.trim().replace(/\s+/g,' ')
+  if(!n||['cash','අතේ මුදල්'].includes(n.toLowerCase()))return
+  const item=all.find(x=>x.toLowerCase()===n.toLowerCase())||n
+  if(!banks.includes(item))banks.push(item)
+  choose()
+ }
+}
+function amounts(){
+ const rows=[...draft.banks,null]
+ show('<button class="link" onclick="choose()">‹ '+t('Banks','බැංකු')+'</button><h1>'+t('Opening balances','ආරම්භක ශේෂ')+'</h1><p>'+t('LKR · You can correct any opening amount.','රුපියල් · ආරම්භක ශේෂ නිවැරදි කළ හැකිය.')+'</p><form id="opening">'+rows.map((n,i)=>{
+ const j=n===null?draft.old.length:draft.old.indexOf(n),saved=state.opening&&j>=0?state.opening[j]/100:''
+ return '<label>'+esc(n??t('Cash','අතේ මුදල්'))+'<input type="number" step=".01" max="999999999" inputmode="decimal" placeholder="0.00" id="o'+i+'" value="'+(draft.amounts.get(n)??saved)+'"></label>'
+ }).join('')+'<button class="primary">'+t('Continue','ඉදිරියට')+'</button></form>')
+ get('opening').onsubmit=e=>{e.preventDefault();rows.forEach((n,i)=>draft.amounts.set(n,get('o'+i).value));profile()}
+}
+function normalize(x){
+ const v=x.replace(/[ ()-]/g,'')
+ if(/^07\d{8}$/.test(v))return '+94'+v.slice(1)
+ if(/^94[7]\d{8}$/.test(v))return '+'+v
+ return /^\+[1-9]\d{7,14}$/.test(v)?v:''
+}
+function profile(){
+ const p=draft.profile
+ show('<button class="link" onclick="draft.prefs?settings():amounts()">‹ '+(draft.prefs?t('Settings','සැකසුම්'):t('Balances','ශේෂ'))+'</button><h1>'+t('Your profile','ඔබේ පැතිකඩ')+'</h1><p>'+(session?t('Synced to your cloud account.','Cloud ගිණුමේ සුරැකේ.'):t('This profile is saved in this browser. No messages are sent.','ලියාපදිංචි විස්තර මෙම බ්‍රවුසරයේ පමණක් සුරැකේ. දැනට අංකය තහවුරු කිරීමක් හෝ පණිවිඩ යැවීමක් සිදු නොවේ.'))+'</p><form id="reg"><label>'+t('Name','නම')+'<input id="person" required maxlength="55" autocomplete="given-name"></label><label>'+t('WhatsApp number (optional)','WhatsApp අංකය (අවශ්‍ය නම්)')+'<input id="phone" type="tel" maxlength="24" placeholder="07X XXX XXXX" autocomplete="tel"></label><div class="box" '+(draft.prefs||p.period?'':'hidden')+'><label>'+t('Future WhatsApp summaries','ඉදිරියේදී WhatsApp වාර්තා')+'<select id="period">'+options([t('Off','එපා'),t('Weekly','සතිපතා'),t('Monthly','මාසිකව')],p.period||0)+'</select></label><label><input type="checkbox" id="agree" style="width:auto"> '+t('I agree to receive financial summaries at this number.','මෙම අංකයට මූල්‍ය සාරාංශ ලැබීමට මම එකඟ වෙමි.')+'</label></div><button class="primary">'+t('Save profile','පැතිකඩ සුරකින්න')+'</button></form>')
+ get('phone').value=p.phone||'';get('person').value=p.name||'';get('agree').checked=!!p.period
+ get('phone').oninput=()=>get('agree').checked=false
+ get('period').onchange=()=>get('agree').checked=false
+ get('reg').onsubmit=e=>{
+ e.preventDefault()
+ const name=get('person').value.trim(),raw=get('phone').value.trim(),phone=normalize(raw),period=+get('period').value
+ if(!name)return get('person').focus()
+ if((raw||period)&&!phone)return alert(t('Enter a mobile number starting 07 or use + and country code.','07 හෝ + සමඟ රටේ කේතය යොදා අංකය ඇතුළත් කරන්න.'))
+ if(period&&!get('agree').checked)return alert(t('Please consent or choose Off.','කැමැත්ත ලබා දෙන්න හෝ එපා තෝරන්න.'))
+ const next=rebuild(state,draft,{name,phone,period})
+ if(ledger(next.opening,next.tx,today()).b.some(v=>v<0)&&!confirm(t('An account will have a negative balance. Save anyway?','ගිණුමක ශේෂය ඍණ වේ. එසේම සුරකින්නද?')))return
+ save(next)
+ }
+}
+function rebuild(prev,d,profile){
+ const {old,banks,amounts}=d
+ const index=i=>i===old.length?banks.length:banks.indexOf(old[i])
+ const opening=[...banks,null].map(n=>{
+ const j=n===null?old.length:old.indexOf(n)
+ return amounts.has(n)||!prev.opening||j<0?Math.round(Number(amounts.get(n)||0)*100):prev.opening[j]
+ })
+ const tx=prev.tx.map(a=>({...a,...(a.adj?{adj:a.adj.map(([i,d])=>[index(i),d])}:{}),...(Number.isInteger(a.src)?{src:index(a.src)}:{}),from:index(a.from),to:a.type===2?index(a.to):a.to}))
+ if(tx.some(a=>a.from<0||a.type===2&&a.to<0))throw Error('Missing account')
+ return {...prev,banks,opening,tx,profile}
+}
+const money=n=>hide?'••••':'Rs. '+(n/100).toLocaleString('en-US',{minimumFractionDigits:2})
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Colombo'}).format(new Date())
+function ledger(opening,tx,date){
+ let b=opening.slice(),income=0,expense=0,spent=0
+ for(const a of tx){
+  b[a.from]+=a.type===1?a.amount:-a.amount
+  if(a.type===2){b[a.to]+=a.amount;continue}
+  if(a.date.slice(0,7)===date.slice(0,7)){
+   if(a.type===1)income+=a.amount
+   else expense+=a.amount
+  }
+  if(a.date===date&&a.type===0)spent+=a.amount
+ }
+ return {b,income,expense,spent,total:b.reduce((x,y)=>x+y,0)}
+}
+// ---- Login and sync: Firebase Auth and Firestore over REST (no SDK) ----
+const FB_KEY='AIzaSyDk5KnzRP8oFB-L_8PgKtLpRPs3kIGfgGc'
+const FB_DOCS='https://firestore.googleapis.com/v1/projects/rupee-35699/databases/(default)/documents/users/'
+const syncKey='rupee.firebase'
+let session=null,token=null,expires=0
+try{session=JSON.parse(localStorage.getItem(syncKey))}catch{}
+function setSession(a){session=a;if(!a){token=null;expires=0;localStorage.removeItem(syncKey)}else localStorage.setItem(syncKey,JSON.stringify(a))}
+async function authCall(method,body){
+ const r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:'+method+'?key='+FB_KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ const d=await r.json()
+ if(!r.ok)throw Error(d.error?.message||'auth')
+ return d
+}
+async function idToken(){
+ if(token&&Date.now()<expires)return token
+ const r=await fetch('https://securetoken.googleapis.com/v1/token?key='+FB_KEY,{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:session.refresh})})
+ if(!r.ok)throw Error('expired')
+ const d=await r.json()
+ token=d.id_token;expires=Date.now()+(d.expires_in-60)*1000
+ setSession({...session,refresh:d.refresh_token})
+ return token
+}
+async function readCloud(){
+ const r=await fetch(FB_DOCS+session.uid,{cache:'no-store',headers:{Authorization:'Bearer '+await idToken()}})
+ if(r.status===404)return null
+ if(!r.ok)throw Error('read')
+ const d=await r.json(),data=JSON.parse(d.fields.data.stringValue)
+ if(!validBackup(data))throw Error('data')
+ return {data,ver:d.updateTime}
+}
+async function writeCloud(text,ver){
+ const q=ver?'currentDocument.updateTime='+encodeURIComponent(ver):'currentDocument.exists=false'
+ const r=await fetch(FB_DOCS+session.uid+'?'+q,{method:'PATCH',headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'},body:JSON.stringify({fields:{data:{stringValue:text}}})})
+ const d=await r.json()
+ if(r.ok)return d.updateTime
+ if(['FAILED_PRECONDITION','ALREADY_EXISTS','ABORTED'].includes(d.error?.status))return null
+ throw Error('write')
+}
+function applyCloud(data){localStorage.setItem(key,JSON.stringify(data));state=data;if(document.querySelector('.hero'))home()}
+let syncing=Promise.resolve()
+const sync=()=>syncing=syncing.then(runSync).catch(()=>{})
+async function runSync(){
+ if(!session)return
+ const uid=session.uid
+ if(!session.dirty){
+  const c=await readCloud()
+  if(c&&session?.uid===uid&&!session.dirty&&c.ver!==session.ver){applyCloud(c.data);setSession({...session,ver:c.ver})}
+  return
+ }
+ const sent=localStorage.getItem(key),ver=await writeCloud(sent,session.ver)
+ if(session?.uid!==uid)return
+ if(ver){
+  const changed=localStorage.getItem(key)!==sent
+  setSession({...session,ver,dirty:changed});if(changed)sync()
+  return
+ }
+ const c=await readCloud()
+ const theirs=c&&confirm(t('Another device changed your data. OK: use that data (changes here are lost). Cancel: keep this phone’s data.','වෙනත් device එකකින් දත්ත වෙනස් වී ඇත. OK: ඒ දත්ත ගන්න (මෙහි වෙනස්කම් නැති වේ). Cancel: මේ phone එකේ දත්ත තියාගන්න.'))
+ if(theirs){applyCloud(c.data);setSession({...session,ver:c.ver,dirty:false})}
+ else{setSession({...session,ver:c?.ver||null});sync()}
+}
+function save(next){
+ try{localStorage.setItem(key,JSON.stringify(next));state=next;home()}
+ catch{alert(t('Unable to save. Check browser storage.','සුරැකීමට නොහැක. බ්‍රවුසරයේ ගබඩාව පරීක්ෂා කරන්න.'));return}
+ if(session){setSession({...session,dirty:true});sync()}
+}
+const cloudButton=()=>'<button onclick="account()">👤 '+(session?t('Cloud account','Cloud ගිණුම'):t('Register / Sign in','ලියාපදිංචිය / පිවිසීම'))+'</button>'
+function account(){
+ const gate=!session&&!!state.opening
+ const top=(gate?'':'<button class="link" onclick="startView()">‹ RUPEE</button>')+'<h1>👤 '+t('Cloud account','Cloud ගිණුම')+'</h1>'+(gate?'<p><b>'+t('Register or sign in to continue. Records already on this phone stay.','ඉදිරියට යන්න register වන්න හෝ පිවිසෙන්න. මේ phone එකේ දැනට ඇති සටහන් නැති වෙන්නේ නැහැ.')+'</b></p>':'')
+ if(session)return show(top+'<p><b>'+esc(session.email)+'</b></p><p>'+(session.dirty?t('Waiting to upload','Upload වීමට ඇත'):t('Synced','Sync වී ඇත'))+'</p><button onclick="sync().then(account)">⟳ Sync</button><button onclick="signOut()">'+t('Sign out','ඉවත් වෙන්න')+'</button>')
+ show(top+'<label>Email<input id="email" type="email" autocomplete="username"></label><label>Password<input id="pass" type="password" autocomplete="current-password"></label><p role="alert" class="up" id="amsg"></p><button class="primary" onclick="signIn(false)">'+t('Sign in','පිවිසෙන්න')+'</button><button onclick="signIn(true)">'+t('Create account','අලුත් ගිණුමක් හදන්න')+'</button><button class="link" onclick="resetPassword()">'+t('Forgot password?','Password අමතකද?')+'</button>'+(gate?'<button class="link" onclick="backup()">⬇ '+t('Download backup','Backup එකක් බාගන්න')+'</button>':'')+'<p>'+t('Your entries are saved to Google Firebase. The app operator can access them. The dates you use the app are also recorded.','ඔබේ සටහන් Google Firebase හි සුරැකේ. App එක පවත්වාගෙන යන කෙනාට ඒවා බැලිය හැක. ඔබ app එක පාවිච්චි කළ දිනත් සටහන් වේ.')+'</p>')
+}
+async function signIn(create){
+ const email=get('email').value.trim(),password=get('pass').value,say=m=>{if(get('amsg'))get('amsg').textContent=m}
+ if(!email||password.length<8)return say(t('Enter your email and a password of 8 or more characters.','Email එක සහ අකුරු 8ක හෝ වැඩි password එකක් දාන්න.'))
+ if(create&&!state.opening)return say(t('Finish setup first.','මුලින් setup එක අවසන් කරන්න.'))
+ say('…')
+ try{
+  const d=await authCall(create?'signUp':'signInWithPassword',{email,password,returnSecureToken:true})
+  token=d.idToken;expires=Date.now()+(d.expiresIn-60)*1000
+  setSession({email,uid:d.localId,refresh:d.refreshToken,ver:null,dirty:false})
+  const c=await readCloud()
+  if(c){
+   if(state.opening&&!confirm(t('Replace the data on this phone with your account data?','මේ phone එකේ දත්ත වෙනුවට ගිණුමේ දත්ත ගන්නද?'))){setSession(null);return say('')}
+   applyCloud(c.data);setSession({...session,ver:c.ver})
+  }else if(state.opening){
+   if(!create&&!confirm(t('Upload this phone’s data to this account?','මේ phone එකේ දත්ත මේ ගිණුමට යවන්නද?'))){setSession(null);return say('')}
+   setSession({...session,dirty:true});await sync()
+  }
+  startView()
+  ping()
+  if(pending){const h=pending;pending='';location.hash=h}
+ }catch(e){
+  setSession(null)
+  say(/EMAIL_EXISTS/.test(e.message)?t('That email already has an account.','ඒ email එකට ගිණුමක් දැනටමත් ඇත.'):/INVALID|NOT_FOUND|DISABLED/.test(e.message)?t('Wrong email or password.','Email හෝ password වැරදියි.'):/TOO_MANY/.test(e.message)?t('Too many tries. Try later.','වාර ගණන වැඩියි. පසුව උත්සාහ කරන්න.'):t('Could not connect. Try again.','සම්බන්ධ විය නොහැක. නැවත උත්සාහ කරන්න.'))
+ }
+}
+async function resetPassword(){
+ const email=get('email').value.trim()
+ if(!email)return get('amsg').textContent=t('Enter your email first.','මුලින් email එක දාන්න.')
+ try{await authCall('sendOobCode',{requestType:'PASSWORD_RESET',email});get('amsg').textContent=t('If that account exists, a reset email was sent.','ගිණුමක් තිබේ නම් reset email එකක් යවා ඇත.')}
+ catch{get('amsg').textContent=t('Could not send. Try again.','යැවිය නොහැකි විය.')}
+}
+function signOut(){
+ if(session?.dirty&&!confirm(t('Some changes are not uploaded. Sign out anyway?','සමහර වෙනස්කම් upload වී නැත. එසේම ඉවත් වන්නද?')))return
+ setSession(null);account()
+}
+addEventListener('online',sync)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
+// ---- Usage dates for the admin dashboard (no amounts, banks or names) ----
+let admin=false
+const FB_ROOT=FB_DOCS.replace(/users\/$/,'')
+const fsCall=async(path,opt={})=>fetch(FB_ROOT+path,{cache:'no-store',...opt,headers:{Authorization:'Bearer '+await idToken(),'Content-Type':'application/json'}})
+async function ping(){
+ if(!session)return
+ const uid=session.uid,day=today()
+ try{
+  admin=(await fsCall('admins/'+uid)).ok
+  if(session?.seen===day)return
+  const old=await fsCall('stats/'+uid)
+  if(!old.ok&&old.status!==404)return
+  const fields={last:{stringValue:day}}
+  if(old.status===404)fields.first={stringValue:day}
+  const r=await fsCall('stats/'+uid+(old.ok?'?updateMask.fieldPaths=last':''),{method:'PATCH',body:JSON.stringify({fields})})
+  if(r.ok&&session?.uid===uid)setSession({...session,seen:day})
+ }catch{}
+}
+async function dashboard(){
+ show(back()+'<h1>📊 Admin</h1><p id="astat">…</p>')
+ try{
+  const list=[];let page=''
+  do{
+   const r=await fsCall('stats?pageSize=300'+(page?'&pageToken='+encodeURIComponent(page):''))
+   if(!r.ok)throw 0
+   const d=await r.json()
+   for(const x of d.documents||[])list.push({first:x.fields?.first?.stringValue||'',last:x.fields?.last?.stringValue||''})
+   page=d.nextPageToken
+  }while(page)
+  const since=n=>new Date(Date.parse(today())-(n-1)*864e5).toISOString().slice(0,10)
+  const count=(k,n)=>list.filter(x=>x[k]>=since(n)).length
+  const line=(label,v)=>'<div class="row">'+label+'<b>'+v+'</b></div>'
+  if(get('astat'))get('astat').outerHTML='<div class="box">'+line(t('Registered users','ලියාපදිංචි users'),list.length)+line(t('New today','අද අලුත්'),count('first',1))+line(t('New in 7 days','දවස් 7 තුළ අලුත්'),count('first',7))+line(t('Active today','අද පාවිච්චි කළ'),count('last',1))+line(t('Active in 7 days','දවස් 7 තුළ පාවිච්චි කළ'),count('last',7))+line(t('Active in 30 days','දවස් 30 තුළ පාවිච්චි කළ'),count('last',30))+'</div>'
+ }catch{if(get('astat'))get('astat').textContent=t('Could not load. Check the connection and rules.','Load කළ නොහැකි විය. Internet සහ rules බලන්න.')}
+}
+addEventListener('online',ping)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)ping()})
+function autoSMS(){
+ const step=x=>'<li style="margin-bottom:8px">'+x+'</li>'
+ const link=(id,n)=>'<a href="https://www.icloud.com/shortcuts/'+id+'" target="_blank" rel="noopener" style="display:block;padding:14px;font-size:18px">⚡ Shortcut '+n+' '+t('— Add','— Add කරන්න')+'</a>'
+ show(back()+'<h1>⚡ '+t('Auto SMS (iPhone)','Auto SMS (iPhone)')+'</h1><p><b>'+t('Needs iOS 27. Check: Settings → General → About.','iOS 27 ඕන. බලන්න: Settings → General → About.')+'</b></p><ol>'+
+ step(t('Tap each link below and choose Add Shortcut.','පල්ලෙහා link දෙකම ඔබා Add Shortcut ඔබන්න.'))+'</ol><div class="box">'+link('ccb9378005d3488687219176a9895342',1)+link('b4cc7aaa9aed4a68b34f017f4424a195',2)+'</div><ol start="2">'+
+ step(t('In the Shortcuts app open each one, tap › beside “When I receive a message”: Enabled ON, Confirm Before Run OFF.','Shortcuts app එකේ එක එක open කර “When I receive a message” ළඟ › ඔබන්න: Enabled ON, Confirm Before Run OFF.'))+
+ step(t('If you see “Sender is Sender”, remove that line with ⊖.','“Sender is Sender” පේළියක් තිබේ නම් ⊖ ඔබා අයින් කරන්න.'))+
+ step(t('Register in the same browser that the shortcut opens (your default browser).','Shortcut එක open කරන browser එකේම (default browser) register වන්න.'))+'</ol>')
+}
+function show(html){document.documentElement.lang=state.si?'si':'en';get('app').innerHTML=html;window.scrollTo(0,0)}
+function backup(){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}))
+ a.download='rupee-backup-'+today()+'.json'
+ document.body.append(a);a.click();a.remove()
+ setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+}
+function validBackup(d){
+ const int=Number.isSafeInteger,day=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)
+ if(!d||!Array.isArray(d.opening)||!Array.isArray(d.tx))return false
+ const banks=d.banks===undefined?legacy:d.banks
+ if(!Array.isArray(banks)||!banks.every(n=>typeof n==='string'&&n.length<=45))return false
+ const n=banks.length+1,acc=i=>int(i)&&i>=0&&i<n
+ if(new Set(banks.map(x=>x.trim().toLowerCase())).size!==banks.length||banks.some(x=>!x.trim()))return false
+ for(const k of [0,1])if(!Array.isArray(extraCats(k,d))||!extraCats(k,d).every(x=>typeof x==='string'&&x.length<=32))return false
+ if(d.tx.some(x=>!x||(x.adj!==undefined&&(!Array.isArray(x.adj)||!x.adj.every(p=>Array.isArray(p)&&acc(p[0])&&int(p[1]))))||(x.type===1&&x.to!=null&&(!int(x.to)||x.to<0||x.to>=6+extraCats(1,d).length))))return false
+ return d.opening.length===n&&d.opening.every(int)&&d.tx.every(a=>a&&[0,1,2].includes(a.type)&&int(a.amount)&&a.amount>0&&day(a.date)&&acc(a.from)&&(a.type===1||(a.type===2?acc(a.to):int(a.to)&&a.to>=0&&a.to<7+extraCats(0,d).length)))
+}
+async function restore(input){
+ const file=input.files[0]
+ input.value=''
+ if(!file)return
+ let d
+ try{d=JSON.parse(await file.text())}catch{}
+ if(!validBackup(d))return alert(t('This is not a valid RUPEE backup.','මෙය වලංගු RUPEE backup එකක් නොවේ.'))
+ if(state.opening&&!confirm(t('Replace all current data with this backup?','දැනට ඇති සියලු දත්ත වෙනුවට මෙම backup එක යොදන්නද?')))return
+ save({...d,si:!!d.si})
+}
+const restoreButton=()=>'<label class="link" style="display:block;cursor:pointer;text-align:center;padding:12px">⬆ '+t('Restore backup','Backup එකකින් ආපසු ගන්න')+'<input type="file" accept=".json,application/json" hidden onchange="restore(this)"></label>'
+function welcome(){
+ show('<div class="welcome"><img src="coin.svg" alt="RUPEE"><h1>'+t('Welcome to RUPEE','RUPEE වෙත සාදරයෙන් පිළිගනිමු')+'</h1>Every rupee counts.<div class="gold"></div><p>'+t('Choose your language','භාෂාව තෝරන්න')+'</p>'+['English','සිංහල'].map((x,i)=>'<button class="'+(i===+state.si?'active':'')+'" onclick="state.si=!!'+i+';welcome()">'+x+(i===+state.si?' ✓':'')+'</button>').join('')+'<button class="primary" onclick="state.opening?save(state):setup()">'+t('Continue','ඉදිරියට')+' →</button>'+cloudButton()+restoreButton()+'</div>')
+}
+const marks={"Sampath Bank":"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAMAAAAoLQ9TAAAAkFBMVEX56tryu4n1z6z1z6v0wpXysHfxtH30u4n0zqr56tvul0ruhi3teBXxsnn11LX417nxqWr55dLtfSHzuojsbAP1zKb55NHwolzyqWr1xZv43ML79e7wl03volzxol3woV7xsXjytoH1xJn2yqP43cP45tP77uD87uL88ujufyDtgSLvkD7ynVXxpGHxsHfysnq1Mq0xAAAAMHRSTlMsXkyd4L3UvQEA+/3884tt9mz9z/5qUP6UsE4Q15Oj0Wv3kbBsNg13bd/d/6O9W5aBdKAmAAAAtklEQVR4nCXPBw7DIAwFUHfXKwEym3Tv3fvfroZYQoKHv2QDWtVZqi7ewY5vRAIHoXwAT+VuX0yPvyQQ3wV2zp0xk1eFUFO56LF2jUcTyqGQ1vqmTosuygFULDhWPWiGeGe1DoOLEjVnxJtBazD+EDOvRwk2nC/nlEohRjZS4WwAhz4ofDn4OiaEs8taJoB7DrmPcgKSU2+jjzgc2/d2O9nJ6pqWq7iUBz9FVv2wLVbqVNXZP+IfDyQPmtFtw2EAAAAASUVORK5CYII=","HNB":"iVBORw0KGgoAAAANSUhEUgAAACQAAAAVCAMAAAAZ+LyiAAAAkFBMVEX04UpKr9xDsN1btt2ezMwmZKg8sN7/6+suYJ85sN5XcpRww9OOt9U/bZozwvx/v792no9//3//AAD/v7//5D/z3zny4WT//78AAAAwtOkaWKX63QQuruNYtthJstpPs9pHstz+4gc7rtxtutFkuNglXqczZaI5rt02ruA0rd6iyWUedbwmYKk5r+A9sd46sOA6VPp3AAAAMHRSTlNcXJUuCuWxBmjWGREJOP8IogIBBGCbPQQA/f7/+S1qT4f+uBgp5WnU0PD//+a8g8vu+GO6AAABEUlEQVR4nI3R2XaDIBAGYME1Jt03xrIokKq16vu/XQckphdNzFzNOfOJP0PE/quo+Qz1zQEg2kT8Eno/mebKSflbE+oKYnm01OvjMAzpBbRWUVXVcQt9Ifq5DUkqsCdUHYhkvhOxnKZ6kuaMANxM39fCdx8tSAW+WhPQEZHCfoRa9K596RziktTL4C/SiHAjrWWICMy4hN4PioA6PY7cIw468YjTTEOWILpLPeJLAp8J7TlT7dBzkVZp5Max6NxJ3BDAbxDtlBCzvxFjZVkiImsmwSie4FDOsNWnZYXgmf+dZYn2iM/ZjgNdEQ+3k6LvcTGmBaWWnNSsKLYun7Dmwdon7PbisMeQsVgJoo23ux39AlY4SSmbBEUDAAAAAElFTkSuQmCC","Central Finance":"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAkFBMVEX4mSL+/fz4mSIAAAD4mSL6u2z7zJL96M34ojf6wHj4q0r4mSL5slr82a74mSL70Zz84L34mSIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACxR0/fAAAAMHRSTlP+/zYAUf///////w7//83//7cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACWVv+0AAAA1ElEQVR4nJXTbQOEEAwA4LEwo677/3/2ENIV7vYltce8BRCd7IZDBFxgEAuCG+UhpOUYyBlY/gGsbAiVI7apBdaIW6gTUEmvSpvVM7O3LaCSDkV1eHIasgG5/yu2IxCUvlagjryBCgIlbXwBuQCfwMReVJZJbYEDiNirgjyCbkGZSAL2ePczwC1QWtyG8Nc53Cepr4BPkJf5tYr2NG09mw4oO0VdwHmrqAeKiKM8A6A9F9EdEIro1Rizr5z+ugfwHD+Ayc2SgO9RfnOAbhvkZbjdk/gAqA4GiiUOvYUAAAAASUVORK5CYII=","DFCC Bank":"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAMAAAAoLQ9TAAAAkFBMVEUAAADtHSSnqaztHSTtHSTtHSTYRky3iY2nqaynqaynqazNXGHtHSTtHSTtHSTkLzW+en++en+3iY2xlZmtnaGnqaynqaysoKPHaG3GbHHtHSTkMDYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC4G9eBAAAAMHRSTlMA/CYpmGT59xBgh/cQr9f/ML/PcL9Qz+/P/1DvAAAAAAAAAAAAAAAAAAAAAAAAAADrEtgcAAAAXklEQVR4nKWPSQ6AIBAEaVaRzX39/z81kACaeHJOU8lUuoeQf8NETysUDnJpCnMgrPWBB1RkYZMP7Dqp4Cwasi3yvSJM2XZQ5MBQAqw3lJs6gJ1azs+K2/gq3X3/cwH62AIql0BSAgAAAABJRU5ErkJggg==","NDB":"iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAMAAADW3miqAAAAkFBMVEUhHh4AAADtGSPsGSMhHR0fHR0MDAzqGiMUEhIVExPrGSPqFybrGSMAAAAEBATrGyUPDg7tGyUgHR0HBgYeHh4hHh7ZJSX/AAAcHBwaGhoiHBwgHh7mHR31JCgbGBgnFhYgHh4jICDnFh4jIyMzMzO/AD/fHx//AD//Pz8AAAAAAAAAAAAAAAAAAAAAAAAAAADf/BEgAAAAMHRSTlP+AP3JQ3CoLsjvsROULk5KyHDRaimvCAIRUDRzDg6uEI//IR0FBAgEBAAAAAAAAAAT1JMHAAABEUlEQVR4nIXR0XqCMAwF4Kag3TCTgYg6xOmm297/CdemtbahxVzy/ZBziICno5R4RvqmUGKzzMyaTF3IGsSLSM/pw2xCKRXk0NaQsZFk0qgtrwA7vcmaJBo+zaZK3k0CbTv9eIWGFNZMUFsaYsI4szxw1A57W9ubd1EydN77MN4wRGFGlLGJEIXRN+AmRAtTu3abtPkCeCPzQOfO3SA07nVCF3sDV9ualf+ORadW/wj4qwtmfCGDurB2whCKw0yNRX0TElkxQygMkzKEmDlq8ypmUcJMEO1ihiNj1twwlDYxypgIVT9pEyI8ZkyAsM+ZB8IxazzCW97cEf4CbHLGIdzNGUKVNZdZpLSBw7DIzjfAP8hXEDlWr+2yAAAAAElFTkSuQmCC","NSB":"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAMAAAAoLQ9TAAAAkFBMVEVUU1RtVi+odR1hRhpvWDCzmGfZjgvZ6vQxWZ1jV0WGZS+Od1GNckiskFqqopDEsIwZIjInIBUlFwAAMtk7R1kUp/9QPiFELwl3cGRnerGDXyDFrH8AAACJZyp3VBeSZRdvWTGDWhMLBwFUOQxsSAxbQxtoShd4WSM7TGtnTiRrWDcAKdtQPRtWSDBjUDBiWU2cTZwgAAAAMHRSTlMiZv+e7v//AgZNXilJLgv/For/ARgBhf//AbL/AP/8/v79//n57c2pDv9SAdT/cTon66EWAAAArUlEQVR4nF3Pxw7CMBAEUKcnQAi9b7OdTvn/v8OECBBzWelpDrPq8hf1PslcLZrkA+vcq6vrabIZIelCDpkJg+kAvYe3kBGFKZi/IC8ZEImsoGQO0prBSBz72hLeHUxLFm392GojsnMws2C1XonRhuTVyEpArY0Pe0H7GBpM5lCcIwCqlYOmaoGiIvKBrmrYMTEtgwtW3XaAtKvK9kamVv04/ai8YOk9mt9vv3kCBaUaz3A4R+oAAAAASUVORK5CYII=","People’s Bank":"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAkFBMVEUAAACMZwt2VwnSlxGneQ7qpxO3hA9mTAibcQ3DjRAXFxf5sRVZQgcNCwULCAA4KgYKCgpPOgcLCgcTEAcJCQkNCgMRERHeoBI1NTWBXgoXEgUbFAIlJSVAQEAjGgN+YAsAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoNestAAAAMHRSTlMA/////////v//EP/7qv/pZ/iMuFPKNf8B/8D/CQH//wAAAAAAAAAAAAAAAAAAAADHuK/DAAACE0lEQVR4nG1T2WKjQAzD58zAcAUITZN2//8vVyZJ027XTxyyLNty03zF7Tz1/bZt/XRum1/x1k79WPmIOvZT+/bzf7suMxOpuqsS8fy+/mBpTyOTiiE6dxMlHk/fEX2lbOaeWYU5kJlq/8rHfzcrUV+lJtQSc0p9++SvVPABEkRkF3FUUCtUH1XWkVxKYt89ZBLYQBYc4xq9tAtnSShSSK1DmBIAxJL5PSimmcxSKk7KJQB+CRbKxWiePppbz9pJkUI5sQRAOIGjuHTKS9ucR4IsMdJK0tmFrROqClY1ofHcTJUsJyiHrlLpOlAqMQsXZSCnBhWOx5y04+GI1GnSrKlqTqcARDJREsvD7D4PZJIIvOzOS7OxlwuhJTYQeGc+XMnQpjiT8xYAEgDQdwjAoIbrRWLalDQAoQF8jxKV9M8n5KdMhrFEiQBwvYtMA2fNn9zhJQNwiIw2BW1mTgJtnkGFxWQ3urcZgyLN0QYLjIBUjBJFBeONQbVHDbQSCGxLUBgKpODlGHUsC9gLlkUJ899Vke/YA1jn9eO+bgwFXqFAetnDUAopj3XfwjCwY4IpM2xF0Ody7P9umIflIBxm3Xf42kpCO07z09iHabExiMOEsWTCcr6ZNmw/U953UmQaeoJDMs0v278OBz3ClvL7cJ6nl+P08n9OL453XUbcDCLVcVn/Pd7H+Z+WbVtOOP+Pr69/ATEgGTdPvG7aAAAAAElFTkSuQmCC","Seylan Bank":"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"}
+const publicURL='https://drcjayawardena.github.io/RUPEE/'
+function nav(page){
+ return '<nav>'+[['home',t('Home','මුල් පිටුව')],['historyPage',t('Activity','ගනුදෙනු')],['settings',t('User Settings','සැකසුම්')]].map(([fn,name])=>'<button class="link '+(fn===page?'active':'')+'" onclick="'+fn+'()">'+name+'</button>').join('')+'</nav>'
+}
+function settings(){
+ show(back()+'<h1>'+t('User Settings','පරිශීලක සැකසුම්')+'</h1>'+
+ '<label>🌐 Language · භාෂාව<select onchange="save({...state,si:!!+this.value});settings()">'+options(['English','සිංහල'],+state.si)+'</select></label>'+
+ '<button onclick="setup()">🏦 '+t('Banks & profile','බැංකු සහ පැතිකඩ')+'</button><button onclick="preferences()">💬 '+t('Future WhatsApp summaries','ඉදිරියේදී WhatsApp වාර්තා')+'</button>'+
+ '<button onclick="autoSMS()">⚡ iPhone Shortcuts · SMS</button><button onclick="categories()">🏷️ '+t('Expense & income categories','වියදම් සහ ආදායම් වර්ග')+'</button>'+cloudButton()+(admin?'<button onclick="dashboard()">📊 Admin</button>':'')+
+ '<h2>'+t('Your data','ඔබේ දත්ත')+'</h2><p>'+(session?t('Cloud account','Cloud ගිණුම'):t('Saved in this browser. Keep backups private.','දත්ත මෙම බ්‍රවුසරයේ සුරැකේ. Backup ගොනු ආරක්ෂිතව තබාගන්න.'))+'</p><button onclick="backup()">↓ '+t('Download backup','Backup එකක් බාගන්න')+'</button>'+restoreButton()+
+ '<button onclick="refreshApp()">↻ '+t('Refresh to latest version','අලුත් version එකට Refresh කරන්න')+'</button><button onclick="shareApp()">↗ '+t('Share RUPEE','RUPEE බෙදාගන්න')+'</button>'+nav('settings'))
+}
+function preferences(){
+ draft={old:state.banks,banks:state.banks.slice(),profile:state.profile||{},amounts:new Map(),prefs:true}
+ profile()
+}
+async function shareApp(){
+ try{if(navigator.share)return await navigator.share({title:'RUPEE',url:publicURL})
+ await navigator.clipboard.writeText(publicURL);alert(t('Link copied','Link එක පිටපත් කළා'))}
+ catch(e){if(e.name!=='AbortError')prompt('RUPEE',publicURL)}
+}
+const extraCats=(k,d=state)=>d[k?'incomeCategories':'expenseCategories']||[]
+const incomes=()=>[t('Other','වෙනත්'),t('Salary','වැටුප්'),t('Business','ව්‍යාපාර'),t('Interest','පොලී'),t('Rent','කුලී'),t('Gifts','තෑගි'),...extraCats(1).map(esc)]
+function categories(){
+ show('<button class="link" onclick="settings()">‹ '+t('Settings','සැකසුම්')+'</button>'+[0,1].map(k=>'<h2>'+types()[k]+'</h2><div class="box">'+(k?incomes():cats()).join(' · ')+'</div><form class="row" onsubmit="event.preventDefault();newCategory('+k+')"><input id="cat'+k+'" maxlength="32" required placeholder="'+t('New category','නව වර්ගය')+'"><button class="link">＋ '+t('Add','එක් කරන්න')+'</button></form>').join(''))
+}
+function newCategory(k){
+ const n=get('cat'+k).value.trim()
+ if(!n||(k?incomes():cats()).some(x=>x.toLowerCase()===esc(n).toLowerCase()))return
+ save({...state,[k?'incomeCategories':'expenseCategories']:[...extraCats(k),n]});if(!session)categories()
+}
+function mark(i){
+ const logo=marks[state.banks[i]]
+ return typeof logo==='string'?'<img class="bankmark" alt="" src="data:image/png;base64,'+logo+'">':'<span class="bankmark">'+(i===state.banks.length?'▤':esc(state.banks[i].slice(0,2).toUpperCase()))+'</span>'
+}
+function home(){
+ if(!session)return account()
+ const s=ledger(state.opening,state.tx,today())
+ const arrow='<span class="chev">›</span>'
+ show('<header><span class="row"><img src="coin.svg" alt="">RUPEE</span><button class="link" onclick="shareApp()">↗ '+t('Share','බෙදාගන්න')+'</button></header><small>'+(session?'☁ '+esc(session.email)+' · ':'')+esc(state.profile?.name||'')+'</small>'+
+ '<section class="hero"><div class="row">'+t('Total balance','මුළු ශේෂය')+'<button class="link" onclick="hide=!hide;home()">'+(hide?t('Show','පෙන්වන්න'):t('Hide','සඟවන්න'))+'</button></div><strong>'+money(s.total)+'</strong></section>'+
+ '<h2>'+t('This month','මේ මාසය')+'</h2><div class="grid">'+[1,0].map(k=>'<button class="box metric" onclick="historyPage('+k+')"><span class="row '+(k?'up':'down')+'">'+(k?'↑ ':'↓ ')+types()[k]+arrow+'</span><b>'+money(k?s.income:s.expense)+'</b></button>').join('')+'</div>'+
+ '<div class="row daily">'+t('Spent today','අද වියදම')+'<b>'+money(s.spent)+'</b></div><h2>'+t('My accounts','මගේ ගිණුම්')+'</h2><div class="box">'+names().map((n,i)=>'<button class="row acct" onclick="historyPage(2,'+i+')">'+mark(i)+'<span>'+n+'</span><b>'+money(s.b[i])+'</b>'+arrow+'</button>').join('')+'</div>'+
+ '<button class="primary" onclick="add()">＋ '+t('Add transaction','ගනුදෙනුවක් එක් කරන්න')+'</button>'+nav('home'))
+}
+function historyPage(k=-1,i=-1){
+ const rows=state.tx.map((a,j)=>({a,j})).filter(({a})=>k<0||(k===2?(a.from===i||a.type===2&&a.to===i):a.type===k&&a.date.slice(0,7)===today().slice(0,7))).sort((x,y)=>y.a.date.localeCompare(x.a.date))
+ show(back()+'<h1>'+(k===2?names()[i]:k<0?t('Activity','ගනුදෙනු'):types()[k]+' · '+t('This month','මේ මාසය'))+'</h1>'+
+ (rows.map(({a,j})=>'<div class="box entry"><div class="row"><b>'+(a.type===2?types()[2]:a.type===1?incomes()[a.to||0]:cats()[a.to])+'</b><b>'+['−','+','↔'][a.type]+money(a.amount)+'</b></div><small>'+a.date+((a.time||a.at)?' 🕒 '+esc(String(a.time||a.at).slice(0,5)):'')+(a.shop?' · 🏪 '+esc(a.shop):'')+' · '+esc(names()[a.from])+(a.type===2?' → '+esc(names()[a.to]):'')+'</small><div><button class="link" onclick="add('+j+')">'+t('Edit','සංස්කරණය')+'</button><button class="link up" onclick="removeEntry('+j+')">'+t('Delete','මකන්න')+'</button></div></div>').join('')||'<p>'+t('No entries yet','තවම ගනුදෙනු නැහැ')+'</p>')+nav('historyPage'))
+}
+function removeEntry(j){
+ const x=state.tx[j],gone=x.sms?state.tx.filter(a=>a.sms===x.sms):[x]
+ if(!confirm((gone.length>1?t('Delete withdrawal and fee?','මුදල් ගැනීම සහ ගාස්තුව මකන්නද?'):t('Delete this transaction?','මෙම ගනුදෙනුව මකන්නද?'))+' '+money(x.amount)))return
+ const opening=state.opening.slice()
+ for(const a of gone)for(const [i,d] of a.adj||[])opening[i]-=d
+ save({...state,opening,balAt:{},tx:state.tx.filter(a=>!gone.includes(a))})
+}
+
+
+
+const types=()=>[t('Expense','වියදම'),t('Income','ආදායම'),t('Transfer','මාරුව')]
+const cats=()=>[t('Groceries','ගෙදර බඩු'),t('Food','ආහාර'),t('Travel','ගමන්'),t('Bills','බිල්'),t('Health','සෞඛ්‍ය'),t('Fees','ගාස්තු'),t('Other','වෙනත්'),...extraCats(0).map(esc)]
+const options=(list,i)=>list.map((n,j)=>'<option value="'+j+'" '+(i===j?'selected':'')+'>'+n+'</option>').join('')
+const back=()=>'<button class="link" onclick="home()">‹ '+t('Home','මුල් පිටුව')+'</button>'
+function parseOther(s){
+ let m,bank,credit,d,time='',date=''
+ if(m=s.match(/^Dear [^,]{1,80}, ?LKR ([\d,]+\.\d{2}) (Credited to|Debited from) your A\/c \S+ on (\d{2})\/(\d{2})\/(\d{4}) at (\d{2}:\d{2})\..*Call Centre 1972/i)){bank='NSB';credit=/^cred/i.test(m[2]);date=m[5]+'-'+m[4]+'-'+m[3];time=m[6]}
+ else if((m=s.match(/^Your Account \S+ was (credited|debited) (?:by )?LKR ([\d,]+\.\d{2}) .*?on (\d{2})\/(\d{2})\/(\d{4}) (\d{2})(:\d{2}:\d{2}) ([AP]M)/i))){bank='Seylan Bank';credit=/^cred/i.test(m[1]);d=m;m=[0,m[2]]}
+ else if((d=s.match(/^Seylan Card \S+ debit Txn \d+ of LKR ([\d,]+\.\d{2}) done on (\d{2})\/(\d{2})\/(\d{4}) (\d{2})(:\d{2}:\d{2}) ([AP]M)/i))){bank='Seylan Bank';credit=false;m=[0,d[1]];d=[0,0,0,d[2],d[3],d[4],d[5],d[6],d[7]]}
+ else if((m=s.match(/^(ATM Cash Deposit|POS\/ATM Transaction|CEFT Transfer Debit) Rs ?([\d,]+\.\d{2}) (?:To|From) A\/C No \S+.*with BOC$/i))){bank='Bank of Ceylon';credit=/Deposit/i.test(m[1]);m=[0,m[2]]}
+ else return
+ if(bank==='Seylan Bank'){date=d[5]+'-'+d[4]+'-'+d[3];time=String(+d[6]%12+(/pm/i.test(d[8])?12:0)).padStart(2,'0')+d[7]}
+ const amount=Math.round(Number(m[1].replaceAll(',',''))*100)
+ if(!(amount>0&&amount<1e11))return
+ if(date&&(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))date=''
+ return {bank,date,amount,fee:0,atm:false,cf:false,credit,time,ceft:/\bCEFT/i.test(s)}
+}
+function parseSMS(raw){
+ const a=parseBase(raw)
+ const m=a&&raw.replace(/\s+/g,' ').match(/(?:Available account balance is|Available Balance:?|AvlBal|Avl bal:|Bal:|Avl bal|Balance available) ?(?:Rs\.?|LKR)? ?([\d,]+\.\d{2})/i)
+ if(m)a.bal=Math.round(Number(m[1].replaceAll(',',''))*100)
+ return a
+}
+function parseBase(raw){
+ const s=raw.trim().replace(/\s+/g,' ')
+ const clean=s.replace(/do not share (?:account details\s*\/\s*)?otp\b/ig,'')
+ if(/\b(?:otp|pin|one[ -]?time|verification code|declined|failed|reversed|unsuccessful|pending|cancelled|rejected|reversal|unsuccessful|password|refused|failed|attempted|request|due|limit|verification|invalid|offer|promotion|not processed|insufficient)\b/i.test(clean))return
+ if((clean.match(/\b(?:credited|debited|authorized LKR|withdrawal|deposit|purchase|spent)\b/ig)||[]).length>1)return
+ const other=parseOther(s)
+ if(other)return other
+ if(s.match(/\b(?:credited to|debited from|ATM Withdrawal|authorized LKR)\b/ig)?.length!==1)return commonAlert(s)
+ const atm=/^HNB ATM Withdrawal e-Receipt/i.test(s)
+ const cf=/^(?:CF e-alert )?You have authorized LKR /i.test(s)
+ const m=atm?s.match(/Amt\(Approx\.\):\s*([\d,.]+)\s*LKR.*?Txn Fee:\s*([\d,.]+)\s*LKR/i):cf?s.match(/authorized LKR ([\d,.]+) from Your Savings A\/C/i):s.match(/^(?:(?:HNB|SAMPATHTXN) )?LKR ([\d,.]+) (credited to|debited from) AC\s+(\S+)/i)
+ if(!m)return commonAlert(s)
+ const cents=v=>/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(v)?Math.round(Number(v.replaceAll(',',''))*100):NaN
+ const amount=cents(m[1]),fee=atm?cents(m[2]):0
+ if(!(amount>0&&amount<1e11&&fee>=0&&fee<1e11))return
+ const d=s.match(/\b(\d{4}-\d{2}-\d{2}|\d{2}[./]\d{2}[./]\d{2,4}) (?:Time:\s*|at )?((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)(?![:\d])/i)
+ let date=d?.[1]||''
+ if(date&&!date.includes('-')){const [day,mo,y]=date.split(/[./]/);date=(y.length===2?'20':'')+y+'-'+mo+'-'+day}
+ if(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)date=''
+ const bank=atm||/^HNB | AC No:/i.test(s)?'HNB':cf?'Central Finance':/^SAMPATHTXN | AC \*\*/i.test(s)?'Sampath Bank':''
+ const credit=/credited to/i.test(s)
+ return {bank,date,amount,fee,atm,cf,credit,time:d?.[2]||'',ceft:/\bCEFT/i.test(s)}
+}
+function commonAlert(s){
+ const body=s.split(/\b(?:avl|available|balance|bal|outstanding|current balance)\b/i)[0]
+ const matches=[...body.matchAll(/\b(?:LKR|Rs\.?)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)(?![\d,]|\.\d)/ig)]
+ if(matches.length!==1||!(/^\d+(?:\.\d{1,2})?$|^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(matches[0][1])))return
+ const credit=/\b(credited|received|deposited|deposit)\b/i.test(body)
+ const debit=/\b(debited|purchase|spent|paid|payment of|payment|used for|used at|has been used|withdrawal|withdrawn|authorized)\b/i.test(body)
+ const amount=Math.round(Number(matches[0][1].replaceAll(',',''))*100)
+ if(credit===debit||!(amount>0&&amount<1e11))return
+ const m=body.match(/\b(\d{2})[./-](\d{2})[./-](\d{4}|\d{2})\b/)
+ let date=m?(m[3].length===2?'20':'')+m[3]+'-'+m[2]+'-'+m[1]:''
+ if(date&&(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))date=''
+ return {bank:'',date,time:body.match(/\b(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/)?.[0]||'',amount,fee:0,credit,cf:true,common:true}
+}
+let smsDraft
+function pasteSMS(){
+ smsDraft=null
+ show(back()+'<h1>'+t('Paste bank SMS','බැංකු SMS එක අලවන්න')+'</h1><p>Sampath · HNB · Central Finance · NSB · Seylan · BOC</p><p>'+t('One alert only. No OTP or PIN. The text stays on this device and is not saved.','එක් පණිවිඩයක් පමණක් අලවන්න. OTP හෝ PIN ඇතුළත් නොකරන්න. SMS පෙළ සුරැකීම හෝ පිටතට යැවීම සිදු නොවේ.')+'</p><textarea id="sms" rows="6" maxlength="1800" spellcheck="false" autocomplete="off" aria-label="SMS" style="width:100%;font:inherit;padding:13px;border:1px solid #b8c8c3;border-radius:14px"></textarea><p id="msg" role="alert"></p><button class="primary" onclick="previewSMS()">'+t('Review','පරීක්ෂා කරන්න')+'</button><button onclick="add()">'+t('Cancel','අවලංගු කරන්න')+'</button>')
+}
+async function refreshApp(){
+ try{await fetch('index.html?check='+Date.now(),{cache:'reload'}).then(r=>{if(!r.ok)throw 0})}catch{return alert(t('No internet connection. Try again later.','Internet සම්බන්ධතාවය නැත. පසුව උත්සාහ කරන්න.'))}
+ try{await (await navigator.serviceWorker.getRegistration())?.update()}catch{}
+ try{for(const k of await caches.keys())if(/rupee/i.test(k))await caches.delete(k)}catch{}
+ location.replace(location.pathname+'?v='+Date.now())
+}
+async function pasteNow(){
+ let text=''
+ try{text=await navigator.clipboard.readText()}catch{}
+ pasteSMS()
+ if(text){get('sms').value=text.slice(0,1800);previewSMS()}
+}
+async function previewSMS(link,token){
+ const box=get('sms'),raw=token||box.value.trim(),a=link||parseSMS(raw)
+ smsDraft=null
+ box.value=''
+ if(!a){get('msg').textContent=t('Unrecognized or sensitive message. No entry saved.','හඳුනාගත නොහැකි හෝ රහස් පණිවිඩයකි. සුරැකුවේ නැහැ.');return}
+ if(!state.banks.length){get('msg').textContent=t('Add a bank in Banks & profile first.','මුලින් පැතිකඩට බැංකුවක් එක් කරන්න.');return}
+ try{
+ const bytes=new TextEncoder().encode(raw.toLowerCase().replace(/^(?:sampathtxn|cf e-alert)\s+/,'').replace(/\s+/g,''))
+ a.id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('-')
+ }catch{get('msg').textContent=t('Cannot check duplicates. Nothing saved.','නැවත සටහන් වීම පරීක්ෂා කළ නොහැක.');return}
+ if(get('sms')!==box)return
+ if(state.tx.some(x=>x.sms===a.id||x.sms2===a.id)){get('msg').textContent=t('Already recorded. See Activity.','මෙය දැනටමත් සුරැකී ඇත.');return}
+ if(a.common&&token&&state.tx.some(x=>x.sms===a.id||x.sms2===a.id)){get('msg').textContent=t('Same alert details. Check Activity or paste the original SMS to distinguish another payment.','එකම විස්තර සහිත ගනුදෙනුවක් ඇත. වෙනත් ගෙවීමක් නම් මුල් SMS එක අලවන්න.');return}
+ smsDraft=a
+ if(a.undated)a.id='review-'+crypto.randomUUID()
+ a.sig=[a.bank,a.date,a.time,a.amount,a.fee,a.credit].join('|')
+ const bank=state.banks.indexOf(a.bank),dir=a.credit?1:0
+ const repeat=a.undated||state.tx.some(x=>x.sig===a.sig||x.sig2===a.sig||
+  (a.time&&a.date===x.date&&a.time===x.time&&x.amount===a.amount&&x.src===bank))
+
+ a.repeat=repeat
+ const shop=raw.replace(/\s+/g,' ').match(/\bat ([A-Za-z][A-Za-z0-9 &'.\/-]{1,40}?)(?=\.? (?:Avl|on\b|using\b|Bal)|\. |$)/)
+ if(shop&&!link)a.shop=shop[1]
+ // Central Finance says "authorized" for money going out and coming in: decide from the balance
+ let either=(a.cf||a.ceft)&&a.bal===undefined
+ if(a.cf&&bank>=0&&a.bal!==undefined){
+  const change=a.bal-ledger(state.opening,state.tx,today()).b[bank]
+  a.credit=change===a.amount
+  either=!a.credit&&change!==-a.amount
+ }
+ const inward=a.credit?1:0
+ const open=state.tx.filter(x=>!a.atm&&x.type===2&&x.sms&&!x.sms2&&x.amount===a.amount&&x.date===(a.date||today())&&x.src!==bank&&(bank<0||(either?[x.from,x.to].includes(bank):(inward?x.to:x.from)===bank)))
+ const sec=v=>v.split(':').reduce((n,x,k)=>n+x*[3600,60,1][k],0)
+ const near=open.filter(x=>bank>=0&&a.time&&x.time&&Math.abs(sec(a.time)-sec(x.time))<=600)
+ if(near.length===1){
+  const x=near[0],before=ledger(state.opening,state.tx,today()).b[bank]
+  const next={...state,tx:state.tx.map(y=>y===x?{...x,sms2:a.id,sig2:a.sig}:y)}
+  const delta=settle(next,a,bank,before,x.date)
+  if(delta){const y=next.tx.find(y=>y.sms2===a.id);y.adj=[...(y.adj||[]),[bank,delta]]}
+  smsDraft=null
+  save(next)
+  alert(t('This transfer was already counted.','මේ මාරුව දැනටමත් ගණන් ගෙන ඇත.'))
+  return
+ }
+ const big=(label,call)=>'<button type="button" style="font-size:18px;padding:16px" onclick="'+call+'">'+label+'</button>'
+ const accounts=mode=>names().map((n,i)=>i===bank?'':big('🔁 '+esc(n),'quickSave('+mode+','+i+')')).join('')
+ const spend='<h2>'+t('Spent on what?','මොකටද වියදම් වුණේ?')+'</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+cats().map((n,i)=>big(esc(n),'quickSave(0,'+i+')')).join('')+'</div>'
+ const earn='<h2>'+t('Income','ආදායම')+'</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+incomes().map((n,i)=>big('💰 '+esc(n),'quickSave(1,'+i+')')).join('')+'</div>'
+ const out='<h2>'+t('To my own account','මගේ ගිණුමකට')+'</h2>'+accounts(2),into='<h2>'+t('From my own account','මගේ ගිණුමකින්')+'</h2>'+accounts(3)
+ show(back()+'<h1>'+(either?'':inward?'⬇ ':'⬆ ')+money(a.amount)+'</h1><p>'+(a.shop?'🏪 '+esc(a.shop)+' · ':'')+(a.date||today())+' '+a.time+'</p>'+
+ (bank<0?'<label>'+t('Bank','බැංකුව')+'<select id="bankId"><option value="">—</option>'+options(state.banks.map(esc),-1)+'</select></label>':'<input type="hidden" id="bankId" value="'+bank+'"><p><b>'+esc(state.banks[bank])+'</b></p>')+
+ (a.undated?'<p>'+t('No date in this alert. Check Activity first.','මේ පණිවිඩයේ දිනයක් නැහැ. කලින් සටහන් බලන්න.')+'</p>':'')+
+ (repeat&&!a.undated?'<p class="up">'+t('Possible duplicate. Check Activity before saving.','මෙය දැනටමත් සටහන් වී තිබිය හැක. කලින් සටහන් බලන්න.')+'</p>':'')+
+ '<p role="alert" class="up" id="msg"></p>'+
+ open.map(x=>'<button onclick="pair('+state.tx.indexOf(x)+')">'+t('Link to existing transfer','කලින් මාරුවට සම්බන්ධ කරන්න')+' · '+esc(names()[x.from])+' → '+esc(names()[x.to])+'</button>').join('')+
+ (a.atm?big('🏧 ATM → '+esc(names().at(-1)),'quickSave(2,'+state.banks.length+')'):either?spend+earn+out+into:inward?earn+into:spend+out)+
+ '<button onclick="home()">'+t('Cancel','අවලංගු කරන්න')+'</button>')
+}
+// Match the bank balance to the SMS balance, unless a newer SMS has already set it
+function settle(next,a,i,before,date){
+ if(a.bal===undefined)return 0
+ const name=next.banks[i],at=date+' '+a.time,older=a.time&&at<(next.balAt?.[name]||'')
+ const delta=(older?before:a.bal)-ledger(next.opening,next.tx,today()).b[i]
+ next.opening=next.opening.slice();next.opening[i]+=delta
+ if(!older)next.balAt={...next.balAt,[name]:at}
+ return delta
+}
+function pair(j){
+ const a=smsDraft,x=state.tx[j]
+ if(!a||!x||x.sms2||!confirm(t('Same transfer? Link only, without changing balances.','එකම මුදල් මාරුවද? ශේෂ වෙනස් නොකර සම්බන්ධ කරන්නද?')))return
+ smsDraft=null
+ save({...state,tx:state.tx.map(y=>y===x?{...x,sms2:a.id,sig2:a.sig}:y)})
+}
+function quickSave(mode,other){
+ const a=smsDraft,v=get('bankId').value
+ if(!a)return
+ if(v===''){get('msg').textContent=t('Choose the bank first.','මුලින් බැංකුව තෝරන්න.');return}
+ const i=+v,date=a.date||today()
+ if(mode>1&&other===i){get('msg').textContent=t('Select another account','වෙනත් ගිණුමක් තෝරන්න');return}
+ const row={at:a.time?'':clock(),shop:a.shop,sig:a.sig,sms:a.id,src:i,time:a.time,date,amount:a.amount,type:mode===3?2:mode,from:mode===3?other:i,to:mode===3?i:other}
+ if(a.repeat&&!confirm(t('A similar entry may exist. Is this a separate transaction?','සමාන සටහනක් තිබිය හැක. මෙය වෙනම ගනුදෙනුවක්ද?')))return
+ const rows=[row]
+ if(a.atm&&a.fee)rows.push({...row,amount:a.fee,type:0,to:5})
+ const before=ledger(state.opening,state.tx,today()).b[i]
+ if(a.bal===undefined&&mode!==1&&ledger(state.opening,state.tx,today()).b[row.from]<row.amount&&!confirm(t('Negative balance. Check for missing deposits. Continue?','ශේෂය ඍණ වේ. ලැබීම් පරීක්ෂා කරන්න. ඉදිරියට යන්නද?')))return
+ const next={...state,tx:[...rows,...state.tx]}
+ const delta=settle(next,a,i,before,date)
+ if(delta)row.adj=[[i,delta]]
+ smsDraft=null
+ save(next)
+}
+let editing=-1
+function add(j=-1){
+ editing=j
+ const x=state.tx[j]
+ show(back()+'<h1>'+(x?t('Edit transaction','ගනුදෙනුව වෙනස් කරන්න'):t('Add transaction','නව ගනුදෙනුව'))+'</h1><button id="pasteBtn" class="active" onclick="pasteSMS()">'+t('Paste bank SMS','බැංකු SMS එක අලවන්න')+'</button><form onsubmit="event.preventDefault();record()"><select id="type" onchange="change()">'+options(types(),x?.type||0)+'</select><label>'+t('Amount','මුදල')+' (LKR)<input id="amount" type="number" inputmode="decimal" min=".01" step=".01" max="999999999.99" required placeholder="0.00"></label><label>'+t('Account','ගිණුම')+'<select id="from">'+options(names(),x?.from??names().length-1)+'</select></label><div id="dest"></div><label>'+t('Date','දිනය')+'<input required id="date" type="date" max="'+today()+'" value="'+today()+'"></label><button class="primary">'+t('Save','සුරකින්න')+'</button></form>')
+ change()
+ if(x){get('pasteBtn').hidden=true;get('amount').value=(x.amount/100).toFixed(2);get('date').value=x.date;get('extra').value=x.to??0
+ if(x.sms&&state.tx.some(a=>a!==x&&a.sms===x.sms)){get('type').disabled=true;get('from').disabled=true;get('date').disabled=true;get('extra').disabled=true}
+ }
+}
+function change(){
+ const k=+get('type').value
+ if(k===2&&names().length===1){get('type').value='0';change();return alert(t('Add a bank in Banks & profile first.','මුලින් බැංකුවක් එක් කරන්න.'))}
+ get('dest').innerHTML='<label>'+(k===2?t('Transfer to','යවන ගිණුම'):t('Category','වර්ගය'))+'<select id="extra">'+options(k===2?names():k===1?incomes():cats(),k===2? (+get('from').value===0?1:0):0)+'</select></label>'
+}
+const clock=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colombo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date())
+function record(){
+ const a={type:+get('type').value,amount:Math.round(+get('amount').value*100),date:get('date').value,from:+get('from').value,to:+(get('extra')?.value||0)}
+ if(a.type===2&&a.from===a.to)return alert(t('Select different accounts','වෙනස් ගිණුම් දෙකක් තෝරන්න'))
+ const tx=state.tx.slice(),old=tx[editing]
+ if(old){
+ if(old.sms2&&(a.amount!==old.amount||a.type!==2||a.from!==old.from||a.to!==old.to||a.date!==old.date)&&!confirm(t('This changes a linked transfer. Keep both alerts linked?','සම්බන්ධ කළ මාරුව වෙනස් වේ. SMS දෙක සම්බන්ධ කර තබන්නද?')))return
+ tx[editing]={...old,...a}
+ }else tx.unshift({...a,at:clock()})
+ const b=ledger(state.opening,tx,today()).b,prev=ledger(state.opening,state.tx,today()).b
+ if(b.some((v,i)=>v<0&&v<prev[i]))return alert(t('Insufficient balance','ශේෂය ප්‍රමාණවත් නැහැ'))
+ save({...state,tx})
+}
+
+
+
+
+
+
+
+
+
+
+function tSender(){return t('Select your bank sender','ඔබේ බැංකුවේ යවන්නා තෝරන්න')}
+const bridgeURL='https://drcjayawardena.github.io/RUPEE/#r1='
+const templates=[
+ ['SAMPATHTXN','LKR',null, 'S~$2~$1~$3~$4'],
+ ['CF e-alert','You have authorized LKR',null,'C~authorized~$1~$2~$3'],
+ ['HNB','LKR',null,'H~$2~$1~$3~$4'],
+ ['HNB','HNB ATM Withdrawal',null,'A~atm~$1~$3~$4~$2'],
+ ['NSB','LKR',null,'N~$2~$1~$3~$4'],
+ [tSender(),'LKR',null,'G~$1~$2~$3~$4'],
+ [tSender(),'Rs',null,'G~$1~$2~$3~$4'],
+ [tSender(),'LKR',null,'Y~$1~$2~$3~$4$5'],
+ [tSender(),'LKR',null,'Y~debited~$1~$2~$3$4'],
+ [tSender(),'Rs',null,'B~review~$1~0~0']
+]
+const amt='([0-9][0-9,]*(?:[.][0-9]{1,2})?)',tm='([0-9]{2}:[0-9]{2}:[0-9]{2})'
+const patterns=[
+ '(?:SAMPATHTXN +)?LKR +'+amt+' +(debited|credited) +(?:from|to) +AC +[*]+.*?([0-9]{2}/[0-9]{2}/[0-9]{4}) +'+tm,
+ '(?:CF e-alert +)?You have authorized LKR +'+amt+' from Your Savings A/C .*? on ([0-9]{4}-[0-9]{2}-[0-9]{2}) at '+tm,
+ '(?:HNB +)?LKR +'+amt+' +(debited|credited) +(?:from|to) +Ac No:.*? on ([0-9]{2}/[0-9]{2}/[0-9]{2}) +'+tm,
+ 'HNB ATM Withdrawal e-Receipt.*?Amt[(]Approx[.][)]: *'+amt+' *LKR.*?Txn Fee: *'+amt+' *LKR.*?Date: *([0-9]{2}[.][0-9]{2}[.][0-9]{2}) +Time: *([0-9]{2}:[0-9]{2})',
+ 'Dear [^,]{1,80}, *LKR +'+amt+' +(Credited|Debited) +(?:to|from) +your +A/c +\\S+ +on +([0-9]{2}/[0-9]{2}/[0-9]{4}) +at +([0-9]{2}:[0-9]{2})[.].*Call Centre 1972',
+ ...['LKR','Rs[.]?'].map(unit=>'(?!(?:.*(?:Available|Balance|Avl |Bal:).*'+unit+' *[0-9].*on ))(?:(?!(?:Balance|Avl |Bal:|Available)).)*?\\b(credited|debited|spent|paid|received|deposited|purchase)\\b(?: +(?:with|by|of|for))? *'+unit+' *'+amt+'(?![0-9,]|[.][0-9])[^0-9]*?([0-9]{2}[./][0-9]{2}[./][0-9]{4}) +(?:at +)?'+tm),
+ 'Your Account \\S+ was (credited|debited) +(?:by +)?LKR +'+amt+' .*?on ([0-9]{2}/[0-9]{2}/[0-9]{4}) +'+tm+' +(AM|PM)',
+ 'Seylan Card \\S+ debit Txn [0-9]+ of LKR +'+amt+' done on ([0-9]{2}/[0-9]{2}/[0-9]{4}) +'+tm+' +(AM|PM)',
+ '(?:ATM +Cash +Deposit|POS/ATM +Transaction|CEFT +Transfer +Debit) +Rs *'+amt+' +(?:To|From) +A/C +No +\\S+.*with +BOC'
+]
+const urlFilter='(?i)^https://drcjayawardena[.]github[.]io/RUPEE/#r1=[SCHANGYB]~(?:debited|credited|authorized|atm|spent|paid|received|deposited|purchase|review)~[0-9,.]+~[0-9./-]+~[0-9:]+(?:AM|PM)?(?:~[0-9.]+)?$'
+function pattern(i){
+ return '(?is)^\\s*(?!.*(?:\\bPIN\\b|\\bOTP\\s*[:=-]?\\s*\\d|\\d\\s*is your OTP|one.time password|verification code|verification|security code|passcode|declined|cancelled|insufficient|invalid|request|limit|verification|due|password|reversal|rejected|failed|declined|reversed|pending|cancelled|unsuccessful))(?!.*(?:credited to|debited from|authorized LKR|ATM Withdrawal).*(?:credited to|debited from|authorized LKR|ATM Withdrawal))'+patterns[i].replace(/ /g,'\\s')+(i===4?'':'(?![0-9:])')+'.*$'
+}
+function decodeAlert(value){
+ if(!value||value.length>100||!new RegExp(urlFilter.slice(4),'i').test(bridgeURL+value))return null
+ const [code,verb,amount,date,time,fee]=value.split('~')
+ const kind=verb.toLowerCase()
+ if(code==='B'&&kind==='review'&&date==='0'&&time==='0'&&!fee&&/^(?:\d+|\d{1,3}(?:,\d{3})+)\.\d{2}$/.test(amount)){
+  const n=Math.round(Number(amount.replaceAll(',',''))*100)
+  return n>0&&n<1e11?{bank:'Bank of Ceylon',date:'',time:'',amount:n,cf:true,fee:0,undated:true}:null
+ }
+ if(code==='Y'&&!fee&&['credited','debited'].includes(kind)&&/^\d{2}\/\d{2}\/\d{4}$/.test(date)&&/^(0[1-9]|1[0-2]):[0-5]\d:[0-5]\d(AM|PM)$/i.test(time)&&/^(?:\d+|\d{1,3}(?:,\d{3})+)\.\d{2}$/.test(amount)){
+  const r=parseSMS('Your Account X was '+kind+' by LKR '+amount+' on '+date+' '+time.slice(0,-2)+' '+time.slice(-2))
+  return r?.date?r:null
+ }
+ if(code==='N'||code==='G'){
+  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(amount)||fee||!/^\d{2}[./]\d{2}[./]\d{4}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time))return null
+  if(code==='N'&&!['credited','debited'].includes(kind))return null
+  const r=commonAlert(kind+' LKR '+amount+' on '+date+' '+time)
+  if(!r?.date||r.time!==time)return null
+  return code==='N'?{...r,bank:'NSB',common:false,cf:false}:r
+ }
+ if((code==='A')!==Boolean(fee))return null
+ let msg
+ if(code==='A'&&kind==='atm')msg='HNB ATM Withdrawal e-Receipt Amt(Approx.): '+amount+' LKR Txn Fee: '+fee+' LKR Date: '+date+' Time:'+time
+ else if(code==='C'&&kind==='authorized')msg='You have authorized LKR '+amount+' from Your Savings A/C on '+date+' at '+time
+ else if(['H','S'].includes(code)&&['credited','debited'].includes(kind))msg='LKR '+amount+' '+(kind==='credited'?'credited to':'debited from')+(code==='H'?' Ac No:X on ':' AC **X ')+date+' '+time
+ if(!msg)return null
+ const a=parseSMS(msg)
+ return a?.date&&a.time===time?a:null
+}
+function setupPhone(i=0){
+ const [sender,trigger,,replacement]=templates[i]
+ const fields=[pattern(i),bridgeURL+replacement,urlFilter]
+ show('<button class="link" onclick="startView()">‹ RUPEE</button><h1>iPhone Shortcuts</h1><select onchange="setupPhone(+this.value)">'+options(['Sampath Bank','Central Finance','HNB · Account','HNB · ATM','NSB','Other · LKR (beta)','Other · Rs (beta)','Seylan · Account','Seylan · Card','BOC · Review'],i)+'</select><p>'+t('Start with sample data. Choose only a verified sender. Do not run overlapping templates for the same alert. Safari may use different storage from your Home Screen app. Only save where you see your usual accounts.','මුලින් ආදර්ශ දත්ත භාවිත කරන්න. බැංකුවේ නිවැරදි යවන්නා පමණක් තෝරන්න. එකම SMS එකට ක්‍රම දෙකක් යොදන්න එපා. Safari සහ Home Screen දත්ත වෙනස් විය හැක. හුරුපුරුදු ගිණුම් පෙනෙන තැන පමණක් සුරකින්න.')+'</p><div class="box">1 · Shortcuts → Automation → ＋ → Message<p>Sender · <b>'+(i>=5?tSender():sender)+'</b><br>Message Contains · <b>'+trigger+'</b><br>Run Immediately → New Blank Automation</p>'+t('If the sender cannot be selected, use manual paste.','යවන්නා තෝරාගත නොහැකි නම් SMS එක අතින් අලවන්න.')+'</div><h2>2 · Replace Text</h2><p>Input → Shortcut Input → Content<br>Regular Expression → ON</p><div id="codes"></div><h2>4 · If Matches has any value</h2><div class="box">Open URLs → Matches<br>Otherwise → Show Notification · Check Messages / RUPEE<br>End If</div><p>'+t('Open only the filtered Matches. Never open the original SMS. The link contains bank code, amount, type, date, time and any ATM fee. It may appear in browser history. Unlock may be required. Verify before saving.','Matches ප්‍රතිඵලය පමණක් විවෘත කරන්න. මුල් SMS එක යොදන්න එපා. බැංකු කේතය, මුදල, වර්ගය, දිනය, වේලාව සහ ATM ගාස්තුව link එකේ තිබෙන නිසා browser ඉතිහාසයේ පෙනෙන්න පුළුවන්. දුරකථනය unlock කිරීමට සිදු විය හැක. සුරැකීමට පෙර බලන්න.')+'</p><button onclick="samplePhone()">Test · Rs. 125.00</button>')
+ fields.forEach((value,j)=>{
+ const group=document.createElement('div')
+ group.innerHTML=(j===2?'<h2>3 · Match Text</h2><p>Input → Updated Text</p>':'')+'<label>'+['Find','Replace With','Pattern'][j]+'<textarea readonly rows="2" style="width:100%;border:1px solid #ccc;border-radius:10px;padding:8px"></textarea></label><button>Copy</button>'
+ const area=group.querySelector('textarea'),button=group.querySelector('button')
+ area.value=value
+ button.onclick=async()=>{try{await navigator.clipboard.writeText(value);button.textContent='✓ Copied'}catch{area.select()}}
+ get('codes').append(group)
+ })
+}
+function samplePhone(){
+ const a=decodeAlert('C~authorized~125.00~2025-01-01~10:00:00')
+ show('<h1>'+t('Test only','පරීක්ෂණයක් පමණි')+'</h1><div class="box">'+a.bank+' · Rs. '+(a.amount/100).toFixed(2)+'<br>'+a.date+' · '+a.time+'</div><p>'+t('No entry saved. This tests the reader, not your iPhone automation.','සුරැකුවේ නැහැ. මෙය RUPEE පණිවිඩය කියවන කොටසට පමණක් කළ පරීක්ෂණයකි.')+'</p><button onclick="startView()">RUPEE</button>')
+}
+function startView(){state.opening?(state.banks?home():setup()):welcome()}
+let pending=''
+function incoming(){
+ smsDraft=null
+ const hash=location.hash
+ if(!hash)return startView()
+ history.replaceState(null,'',location.pathname+location.search)
+ if(!session&&state.opening){pending=hash;return account()}
+ if(hash==='#shortcuts')return autoSMS()
+ if(hash==='#test')return samplePhone()
+ if(hash.startsWith('#sms=')&&state.opening&&state.banks?.length){
+  let text=''
+  try{text=decodeURIComponent(hash.slice(5))}catch{}
+  if(text){pasteSMS();previewSMS(undefined,text.slice(0,1800));return}
+ }
+ let a
+ try{if(hash.startsWith('#r1='))a=decodeAlert(decodeURIComponent(hash.slice(4)))}catch{}
+ if(!a){startView();if(hash.startsWith('#sms=')||hash.startsWith('#r1='))alert(t('Unsupported link. Use Add transaction → Paste bank SMS.','මෙම link එක හඳුනාගත නොහැක. නව ගනුදෙනුව → SMS භාවිත කරන්න.'));return}
+ if(!state.opening||!state.banks?.length||(a.bank&&!state.banks.includes(a.bank))){
+ show('<h1>RUPEE</h1><p>'+esc(a.bank)+' · '+t('Account unavailable in this browser. Nothing saved. Use Paste bank SMS in your usual app.','මෙම බ්‍රවුසරයේ ගිණුම නැහැ. සුරැකුවේ නැහැ. ඔබේ සාමාන්‍ය App එකේ SMS එක අලවන්න.')+'</p><button onclick="startView()">RUPEE</button>');return
+ }
+ pasteSMS()
+ return previewSMS(a,decodeURIComponent(hash.slice(4)))
+}
+
+
+addEventListener('hashchange',incoming)
+incoming()
+sync()
+ping()
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js')
+</script></html>
